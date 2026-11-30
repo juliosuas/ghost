@@ -1,39 +1,142 @@
-# Ghost
+<div align="center">
 
-**Sherlock finds accounts. Ghost turns them into a case file you can defend.**
+# 👻 GHOST
 
-The evidence and case-file layer for authorized OSINT and self-audits. One local SQLite case, a recorded scope, and a provenance block on the report.
+### Local authorized OSINT case files + provenance
 
-[![CI](https://img.shields.io/github/actions/workflow/status/juliosuas/ghost/ci.yml?branch=main&label=CI)](https://github.com/juliosuas/ghost/actions/workflows/ci.yml)
-[![Python 3.10 | 3.11 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white)](https://github.com/juliosuas/ghost/blob/main/.github/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/juliosuas/ghost)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-3776AB.svg?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg?style=for-the-badge)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macos%20%7C%20windows-lightgrey.svg?style=for-the-badge)](#installation)
+[![CI](https://img.shields.io/github/actions/workflow/status/juliosuas/ghost/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI)](https://github.com/juliosuas/ghost/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/juliosuas/ghost/badge)](https://scorecard.dev/viewer/?uri=github.com/juliosuas/ghost)
+[![GitHub Stars](https://img.shields.io/github/stars/juliosuas/ghost?style=for-the-badge&logo=github)](https://github.com/juliosuas/ghost/stargazers)
+[![GitHub Issues](https://img.shields.io/github/issues/juliosuas/ghost?style=for-the-badge)](https://github.com/juliosuas/ghost/issues)
 
-[Quick start](#quick-start) · [Why Ghost](#why-ghost) · [Comparison](#ghost-next-to-sherlock-and-maigret) · [Ingest](#ingest-results-from-other-tools) · [Coming next](#coming-next) · [Ethics and scope](#ethics-and-scope) · [Contributing](#contributing) · [Security](SECURITY.md)
+**A local case-file workspace for authorized self-audits — SQLite storage, scope/authorization, and report provenance. Not a SaaS. Not an "AI platform."**
 
-<p align="center">
-  <img src="docs/screenshots/demo.gif" width="90%" alt="Ghost importing, listing, showing, and exporting a synthetic case file">
-</p>
+Sherlock finds accounts. Ghost turns them into a case file you can defend.
 
-The GIF is the synthetic sample case: `import`, `list`, `show`, `export`. No live lookups. It lands with [#24](https://github.com/juliosuas/ghost/pull/24) at `docs/screenshots/demo.gif`. Until that pull request merges, the image above is not in this branch.
+[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Coming next](#coming-next) · [Contributing](#-contributing) · [Security](SECURITY.md)
 
-## Quick start
+---
 
-Python 3.10 or newer. These three commands install Ghost from the default branch, store the synthetic sample, and export it. They do not contact any site.
+*Run an authorized local investigation from a single target (username, email, phone, domain, or photo), store it as a case file, and keep a provenance trail of what ran and where evidence came from. OpenAI is optional (`--no-ai` is the Quick Start path).*
+
+</div>
+
+## 🔍 Why Ghost?
+
+Ghost is a **case-file workspace** for authorized OSINT — not a drop-in replacement for a username hunter like [maigret](https://github.com/soxoj/maigret).
+
+Maigret (and Sherlock) are excellent at asking "does this handle exist on hundreds or thousands of sites?" Ghost's job is different: take a **single authorized target**, run the modules you choose, store a **SQLite case file** with scope and authorization, and emit a **report with provenance** (what ran, which source URLs were collected, what failed).
+
+| | Ghost | maigret alone |
+|---|---|---|
+| **Durable case files** | SQLite investigations with `ghost list` / `show` / `export` / `import` | Collection reports, not a Ghost-style case store |
+| **Authorization + scope** | Recorded on the case and in report provenance (`--authorized`, `--scope`) | Not a first-class case-file field |
+| **Multi-vector modules** | Username, email, phone, domain, image, social, darkweb, geolocation | Username-focused |
+| **Username coverage** | 70 built-in HTTP presence checks; optional Sherlock if installed | Thousands of sites with deeper per-site checks |
+| **Optional AI correlation** | OpenAI when configured; `--no-ai` uses deterministic heuristics | No |
+| **Local readiness** | `ghost doctor` / `--json` (fails closed on insecure server defaults) | No |
+
+Use maigret or Sherlock when you need the widest username hunt. Use Ghost when you need that evidence stored as a defensible investigation you can retrieve, export, and hand off.
+
+The built-in username module is an HTTP status check against 70 platforms. It can shell out to Sherlock when the binary is on `PATH`. It does not wrap maigret.
+
+Compared with general OSINT suites (Maltego, SpiderFoot, Recon-ng), Ghost's current wedge is **local, authorized case files + provenance**, not "more transforms than everyone else." The REST API and graph JSON exist today; a dashboard HTML UI is **not shipped** yet. HTML/JSON reports always work; PDF needs the optional `weasyprint` extra.
+
+## 📸 Screenshots
+
+A terminal demo GIF belongs at [`docs/screenshots/demo.gif`](docs/screenshots/demo.gif) once captured from the [self-audit walkthrough](docs/self-audit-demo.md). That file is not in the repo yet (placeholder path only — see [`docs/screenshots/README.md`](docs/screenshots/README.md)). Until then, these SVG captures show the CLI:
+
+<div align="center">
+  <img src="docs/screenshots/doctor.svg" width="48%" alt="Ghost doctor command">
+  <img src="docs/screenshots/case-list.svg" width="48%" alt="Ghost saved case list">
+  <br>
+  <img src="docs/screenshots/case-show.svg" width="96%" alt="Ghost case detail command">
+</div>
+
+## ✨ Features
+
+### Investigation Vectors
+
+| Module | Description | Status |
+|---|---|:---:|
+| 🔤 **Username Enumeration** | 70 built-in HTTP presence checks; optional Sherlock expands coverage | ✅ |
+| 📧 **Email Intelligence** | Validation, MX, Gravatar; HIBP when `HIBP_API_KEY` is set | ✅ |
+| 📱 **Phone OSINT** | Carrier lookup, location, social media association | ✅ |
+| 🌐 **Domain Recon** | WHOIS, DNS, subdomains, tech stack, SSL, Wayback | ✅ |
+| 🖼️ **Image Analysis** | EXIF + hashes; reverse-search URLs; face detection if `face_recognition` is installed | ✅ |
+| 🕵️ **Social Media Deep Dive** | Experimental HTTP probes (Instagram, X, Reddit, TikTok, GitHub, LinkedIn). **Off by default.** Opt in with `--modules social`. | ⚠️ experimental |
+| 🌑 **Dark Web Monitoring** | Experimental Ahmia / paste / HIBP probes. **Off by default.** Opt in with `--modules darkweb`. | ⚠️ experimental |
+
+### Intelligence Engine
+
+- 🤖 **Optional AI correlation** — OpenAI analysis only when `OPENAI_API_KEY` is set; `--no-ai` uses deterministic heuristics
+- 📊 **Risk Assessment** — Heuristic scoring always; richer profiling when OpenAI is configured
+- 🧩 **Entity Resolution** — Connects findings into graph-ready entities in SQLite
+- 📈 **Timeline Analysis** — Heuristic event list from module output
+
+### Output & Reporting
+
+- 📄 **Reports** — HTML and JSON always; PDF when the optional `weasyprint` extra is installed
+- 🗺️ **Entity graph API** — D3-compatible JSON at `/api/investigation/<id>/graph` (dashboard HTML is not shipped yet)
+- 🖥️ **CLI** — Rich interface, `ghost doctor`, and case-file commands (`list`, `show`, `export`, `import`, `ingest`, `delete`)
+- 🔌 **REST API** — Flask at `python -m ghost.backend.server` (loopback by default). Case-data routes require `GHOST_API_TOKEN`; `authorized_use: true` is still required as case-file policy.
+
+## ⚡ 60-second Quick Start
+
+Python 3.10 or newer. These commands install Ghost from source, store the synthetic sample, and export it. They do not contact any site.
 
 ```bash
-pipx install git+https://github.com/juliosuas/ghost
-curl -fsSL -o demo-case.json https://raw.githubusercontent.com/juliosuas/ghost/main/examples/sample-username-case.json && ghost import demo-case.json
-ghost export a1b2c3d4 --output exported-case.json
+git clone https://github.com/juliosuas/ghost.git
+cd ghost
+python3 -m pip install -e .
+python3 -m ghost import examples/sample-username-case.json
+python3 -m ghost export a1b2c3d4 --output exported-case.json
 ```
 
-The sample target is `demo_user` (id prefix `a1b2c3d4`). Profile URLs are `*.example.com` placeholders. See [`examples/README.md`](examples/README.md). Importing that same id again needs `ghost import demo-case.json --replace`.
+The sample target is `demo_user` (id prefix `a1b2c3d4`). Profile URLs are `*.example.com` placeholders. See [`examples/README.md`](examples/README.md). Importing that same id again needs `python3 -m ghost import examples/sample-username-case.json --replace`.
 
-The case commands create the SQLite schema on first run. `ghost doctor` checks local readiness; on a fresh install it exits 1 because `GHOST_SECRET_KEY` and `GHOST_API_TOKEN` are unset. Those variables gate the API only. The case commands leave Flask stopped and do not need them.
+`python3 -m ghost` is the supported entrypoint (`ghost/__main__.py`). After `pip install -e .`, the `ghost` console script from `pyproject.toml` is equivalent.
 
-A live self-audit, on your own handle, is `ghost investigate YOUR_HANDLE --type username --modules username --no-ai --authorized --scope "authorized self-audit demo" --format json --output demo-report.json`, then `ghost import demo-report.json`. `investigate` writes the report file. `import` inserts the SQLite row that `export` reads. `--authorized` records a flag on the case. Permission has to exist before you run it. Walkthrough: [authorized self-audit demo](docs/self-audit-demo.md).
+The case commands create the SQLite schema on first run. `ghost doctor` checks local readiness; on a fresh install it exits 1 because `GHOST_SECRET_KEY` and `GHOST_API_TOKEN` are unset. Those variables gate the API only. The case commands leave Flask stopped and do not need them. See [Configuration](#-configuration).
 
-Ghost keeps the database and reports outside the installed package, so a `pipx` reinstall or upgrade does not remove them:
+A live self-audit, on your own handle, is:
+
+```bash
+python3 -m ghost investigate YOUR_HANDLE \
+  --type username \
+  --modules username \
+  --no-ai \
+  --authorized \
+  --scope "authorized self-audit demo" \
+  --format json \
+  --output demo-report.json
+python3 -m ghost import demo-report.json
+```
+
+`investigate` writes the report file. `import` inserts the SQLite row that `export` reads. `--authorized` records a flag on the case. Permission has to exist before you run it. Quick Start's live path uses `--modules username` only; social and darkweb collectors are experimental, **off by default**, and run only when named in `--modules`. Walkthrough: [authorized self-audit demo](docs/self-audit-demo.md).
+
+Use only an authorized target (your own handle, or a synthetic name like `demo_user`).
+
+More CLI: `ghost show <id-prefix>`, `ghost export`, `ghost import`, `ghost delete`, or `python3 -m ghost` with no arguments for the interactive menu.
+
+## 📦 Installation
+
+### From source (supported)
+
+```bash
+git clone https://github.com/juliosuas/ghost.git
+cd ghost
+python3 -m pip install -e .
+# optional: python3 -m pip install -e ".[dev]"   # pytest + ruff, matches CI
+# optional: cp .env.example .env                 # only if you need OpenAI or extra APIs
+```
+
+`requirements.txt` is a broader dependency pin used by the Docker image. For local CLI work, the editable install above is the path CI and the `ghost` script expect.
+
+A pip or pipx install does **not** keep the SQLite database or investigation reports inside `site-packages` (those paths are wiped on reinstall or upgrade). Ghost writes them under a private home directory:
 
 | Precedence | Database | Investigations and reports |
 |---|---|---|
@@ -41,38 +144,114 @@ Ghost keeps the database and reports outside the installed package, so a `pipx` 
 | `GHOST_HOME` | `$GHOST_HOME/data/ghost.db` | `$GHOST_HOME/investigations/` |
 | platformdirs (default) | `user_data_dir("ghost")/data/ghost.db` | `user_data_dir("ghost")/investigations/` |
 
-On Linux the platformdirs default is `~/.local/share/ghost`. The home directory is created mode `0700` and the database file mode `0600`. A relative `GHOST_HOME` is resolved against the working directory, and `ghost doctor` warns when that happens. `ghost doctor` prints the resolved data path and which of `DATABASE_URL`, `GHOST_HOME`, or platformdirs won. A `ghost.db` left inside the package by an older install is copied once with the SQLite backup API (WAL data included), only when the new file is absent and `DATABASE_URL` is unset. The original is never overwritten. Reports still under the package `investigations/` directory are not migrated; `ghost doctor` warns about them.
+On Linux the platformdirs default is `~/.local/share/ghost`. The home directory is created mode `0700` and the database file mode `0600`. Override the home with `GHOST_HOME=/var/lib/ghost` (or any absolute path). A relative `GHOST_HOME` is resolved against the process working directory; `ghost doctor` warns when that happens. `DATABASE_URL` overrides only the database file and takes precedence over `GHOST_HOME`. `ghost doctor` prints the resolved data path and which of `DATABASE_URL`, `GHOST_HOME`, or `platformdirs` won.
 
-With Docker, `docker compose up -d --build` serves the REST API on `http://127.0.0.1:5000` (loopback only; if `.env` sets `GHOST_PORT`, the host and the container both use that port). The image sets `GHOST_HOME=/app/ghost`, and Compose persists it on the named volumes `ghost_data` (`/app/ghost/data`) and `ghost_investigations` (`/app/ghost/investigations`). Those are not host binds: if `./data` or `./investigations` is missing, Docker would create it as root and uid 1000 could not write.
+Importing `ghost.core.config` calls `prepare_storage()` immediately. That creates the home directory and, when allowed, copies a legacy database before the CLI or API uses those paths.
 
-There is no PyPI release. The name in `pyproject.toml` is `ghost-osint`.
+If a previous install left `ghost.db` inside the package, Ghost copies it with the SQLite backup API (so uncheckpointed WAL data is included) into the new location once — only when the new file is absent and `DATABASE_URL` is unset. The original file is left in place and is never overwritten. Investigation reports that are still under the package `investigations/` directory are not migrated; `ghost doctor` warns when those files are present.
 
-## Why Ghost
+### PyPI
 
-- **Provenance.** HTML and JSON reports include a provenance block: generation time, target, input type, case id, scope, `authorized_use`, modules that ran, the http(s) source URLs taken from findings, and module or global errors.
-- **sha256 on image bytes.** The image module stores md5 and sha256 of the file it loaded, next to EXIF when that can be read. `ghost ingest` stores the SHA-256 of each imported Sherlock, Maigret, or Holehe file.
-- **Exports.** `ghost export` writes one saved case as JSON. `ghost import` loads it back. Reports are HTML and JSON. PDF is written when the optional `weasyprint` extra is installed; otherwise the HTML report is the file you get.
-- **Local-first.** Cases live in SQLite on the machine that runs Ghost. `--no-ai` skips OpenAI and uses the heuristic summary. The Flask API binds to `127.0.0.1` and requires `GHOST_API_TOKEN` on case routes. The shipped HTML is the investigation report. Version 0.1.0.
+`pip install ghost-osint` is **not published yet**. The package name in `pyproject.toml` is `ghost-osint`; install from source until a GitHub release is tagged (see [CHANGELOG.md](CHANGELOG.md)).
 
-## Ghost next to Sherlock and Maigret
+### Docker
 
-[Sherlock](https://github.com/sherlock-project/sherlock) and [Maigret](https://github.com/soxoj/maigret) are the username hunters. Ghost is the case file you keep after a hunt you were allowed to run. Use them for coverage. Use Ghost when you need the result stored with scope, authorization, and a report you can hand someone.
+```bash
+git clone https://github.com/juliosuas/ghost.git
+cd ghost
+cp .env.example .env   # set GHOST_SECRET_KEY and GHOST_API_TOKEN; required by env_file
+docker-compose up -d
+# REST API → http://127.0.0.1:5000 by default (loopback only; dashboard HTML is not shipped)
+# If .env sets GHOST_PORT, the host and the container both use that port.
+```
 
-| | Sherlock or Maigret | What Ghost adds |
-|---|---|---|
-| **Finding accounts** | Sherlock's README describes 400+ social networks and a text file per username (CSV and XLSX optional). Maigret's README describes about 5,900 sites, a default run of the top 500, profile details, and HTML, JSON, PDF, CSV, and other reports. | 70 built-in HTTP presence checks. If a `sherlock` binary is on `PATH`, the username module also runs it. Ghost does not call Maigret. |
-| **What you keep** | The tool's own report files. | A SQLite case with target, scope, and `authorized_use`, then `ghost list`, `show`, `export`, and `import`. `investigate` writes the report file; `import` is what inserts the row. The API can insert a row too, and it requires `authorized_use: true`. |
-| **Provenance** | You keep the output those tools already write. | The HTML/JSON report adds the provenance block described above, including source URLs and errors. |
-| **Other targets** | Username. [Holehe](https://github.com/megadose/holehe) is the separate email-to-account check. | Email, phone, domain, image, and geolocation modules. Social and darkweb collectors stay off unless you pass `--modules social` or `--modules darkweb`. |
+The image sets `GHOST_HOME=/app/ghost`. Compose persists that home with named volumes `ghost_data` (`/app/ghost/data`) and `ghost_investigations` (`/app/ghost/investigations`). Those are not host binds: if `./data` or `./investigations` is missing, Docker would create it as root and uid 1000 could not write.
+
+## 🔧 Configuration
+
+Copy `.env.example` to `.env` and add your API keys:
+
+| Key | Service | Required | Notes |
+|---|---|:---:|---|
+| `GHOST_SECRET_KEY` | Flask signing key | For `ghost doctor` / starting the API | Doctor **fails** if missing or equal to `ghost-dev-key`. API refuses to start without a real secret (outside debug). CLI-only investigate does not need it. |
+| `GHOST_HOST` | Flask bind address | No (unset = CLI-only OK) | Doctor **fails** if set off-loopback. Code default is `127.0.0.1`. |
+| `GHOST_API_TOKEN` | API token | For `ghost doctor` / Flask `/api/*` | Doctor **fails** if empty. Send `Authorization: Bearer <token>` or `X-Ghost-Token`. `/api/health` is the only unauthenticated API route. |
+| `OPENAI_API_KEY` | Optional LLM analysis | No (`--no-ai` / heuristic fallback) | Not part of Quick Start. |
+| `HIBP_API_KEY` | Have I Been Pwned | No | Paid API. |
+| `SHODAN_API_KEY` | Shodan | No | Free tier available. |
+| `GOOGLE_CX` / `GOOGLE_API_KEY` | Google Custom Search | No | Free tier available. |
+| `TWITTER_BEARER_TOKEN` | Twitter/X API | No | Free tier available. |
+| `IPINFO_TOKEN` | IP Geolocation | No | Free tier available. |
+
+`ghost doctor` and `ghost doctor --json` exit non-zero when any exposure gate fails (`ok: false` in JSON, with `checks[].name` equal to the env var). Setting these variables is **not** required to run `ghost investigate --authorized --no-ai`. Do not start `python -m ghost.backend.server` until doctor is green.
+
+### Storage
+
+Ghost v2 stores investigations, findings, entities, and graph relationships in
+SQLite by default instead of JSON files. This gives local users durable,
+queryable storage without requiring a separate database server. The file lives
+under the home from the [install section](#-installation) (`<home>/data/ghost.db`),
+not inside the package directory.
+
+```env
+# optional; overrides the database file only
+DATABASE_URL=sqlite:///ghost.db
+# optional; home for data/ and investigations/
+GHOST_HOME=/var/lib/ghost
+```
+
+Relative SQLite paths resolve under `<home>/data/`, so the `DATABASE_URL` line
+above stores the database at `<home>/data/ghost.db` (same as `.env.example`). Use
+an absolute path such as `sqlite:////home/me/ghost.db` to store it elsewhere.
+
+PostgreSQL is not supported; it stays behind the storage adapter boundary. For now,
+non-SQLite `DATABASE_URL` values fail explicitly so deployments do not silently
+write data to the wrong place.
+
+See the [storage adapter boundary](docs/storage-adapter-boundary.md) for the
+contract Ghost must satisfy before advertising non-SQLite backends.
+
+> **Note:** OpenAI is optional. `--no-ai` (and a missing key) uses heuristic summaries. Additional keys unlock more modules (HIBP, Shodan, Google CSE, and so on).
+
+## 📖 Usage
+
+### Python API
+
+```python
+from ghost.core.investigator import GhostInvestigator
+
+investigator = GhostInvestigator()
+investigation = investigator.investigate(
+    "demo_user",
+    input_type="username",
+    modules=["username"],
+    scope="authorized self-audit",
+    authorized_use=True,
+)
+report_path = investigator.generate_report(investigation, format="json", output_path="demo-report.json")
+```
+
+### REST API
+
+```bash
+# Start the server (refuses to bind without GHOST_SECRET_KEY + GHOST_API_TOKEN)
+python -m ghost.backend.server
+
+# Submit an investigation
+curl -X POST http://127.0.0.1:5000/api/investigate \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $GHOST_API_TOKEN" \
+  -d '{"target": "demo_user", "input_type": "username", "authorized_use": true, "scope": "authorized self-audit"}'
+```
 
 ## Ingest results from other tools
 
-For an authorized self-audit, or another investigation you are allowed to run, import a **local** report:
+Sherlock finds accounts. Ghost turns them into a case file you can defend. For an authorized self-audit, or another investigation you are allowed to run, import a **local** report:
 
 ```bash
-ghost ingest sherlock-demo_user.csv --tool sherlock --authorized --scope "authorized self-audit"
-ghost ingest maigret-demo_user_simple.json --tool maigret --case demo_user
-ghost ingest holehe_1710000000_demo_user@example.com_results.csv --tool holehe --case demo_user@example.com
+python3 -m ghost ingest sherlock-demo_user.csv --tool sherlock --authorized --scope "authorized self-audit"
+python3 -m ghost ingest maigret-demo_user_simple.json --tool maigret --case demo_user
+python3 -m ghost ingest holehe_1710000000_demo_user@example.com_results.csv --tool holehe --case demo_user@example.com
 ```
 
 `ghost ingest` does not contact the network, launch the other tool, or run `investigate`. A file larger than 50 MB is refused: `stat` rejects it before reading, and the read itself stops after one byte past that cap. Invalid files import nothing (one database transaction). Each record stores the tool name, tool version when the file has one, the UTC ingest time, the SHA-256 of the file, and the URL exactly as written.
@@ -85,41 +264,112 @@ ghost ingest holehe_1710000000_demo_user@example.com_results.csv --tool holehe -
 
 HTML and Markdown reports escape every imported field. Profile links are rendered only for `http` and `https` URLs; the stored URL is not rewritten. `ghost investigate --format markdown` writes the Markdown report.
 
+## 🏗️ Architecture
+
+```
+.
+├── ghost/           # Python package (`ghost` / `python -m ghost`)
+│   ├── core/        # Orchestration, doctor checks, reports
+│   ├── modules/     # OSINT collectors (username, email, phone, …)
+│   ├── ai/          # Optional LLM analysis; heuristic fallback
+│   ├── ui/          # Rich CLI
+│   ├── backend/     # Flask REST API and SQLite case store
+│   └── templates/   # HTML report templates
+├── examples/        # Redacted sample case + expected report snippet
+├── docs/            # Self-audit demo, storage contract, screenshots
+└── tests/           # pytest suite (CI)
+```
+
+## 🧭 Scope
+
+Ghost is a local, single-user case-file tool for authorized self-audits. The
+earlier product wishlist (plugin system, geospatial timeline, team
+collaboration, Telegram bot, STIX/TAXII export, graph database, mobile app,
+scheduled monitoring) is **out of scope** and is not being worked on.
+
+Welcome work: reliability, tests, documentation, and honest calibration of the
+existing collectors.
+
 ## Coming next
 
 Open pull requests. These files are not in the tree this README describes.
 
 - [#24](https://github.com/juliosuas/ghost/pull/24) — the terminal demo GIF at `docs/screenshots/demo.gif`.
 
-## Ethics and scope
+## 🤝 Contributing
 
-Ghost is for authorized security research, journalism, law enforcement, and self-audits. You are responsible for complying with the law where you run it. Unauthorized surveillance, stalking, and harassment are illegal.
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md), and [acceptable use](ACCEPTABLE_USE.md) before you open a pull request.
 
-The quick start uses synthetic data only. A live `ghost investigate` sends HTTP requests to the sites in the username list (70 built-in checks, and Sherlock too when that binary is installed). Run it on your own accounts, or on a target you have permission to audit.
+1. **Fork** the repository
+2. **Create** a feature branch
+3. **Commit** your changes
+4. **Push** to the branch
+5. **Open** a Pull Request
 
-This is a local, single-user case file (0.1.0, alpha). Out of scope: a plugin system, geospatial timeline, team collaboration, a Telegram bot, STIX/TAXII export, a graph database, a mobile app, and scheduled monitoring. PostgreSQL is not supported; non-SQLite `DATABASE_URL` values fail explicitly. The contract is the [storage adapter boundary](docs/storage-adapter-boundary.md).
+CI runs Ruff and pytest on Python 3.10, 3.11, and 3.12, and pip-audit on Python 3.12. The pull request checklist covers tests, ruff, synthetic fixtures, no network in parsers, and docs updates. PRs should include proof plus screenshots or terminal output when user-facing behavior changes.
 
-Welcome work: reliability, tests, documentation, and honest calibration of the collectors that already exist.
+Use synthetic fixtures only (`demo_user`). Do not add scraping modules, network parsers, telemetry, or auto-update. Issue forms are in [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/).
 
-## Contributing
+### Labels to create
 
-CI runs Ruff and pytest on Python 3.10, 3.11, and 3.12, and pip-audit on Python 3.12. PRs should include proof plus screenshots or terminal output when user-facing behavior changes.
+Create these in the GitHub label settings. Do not create them through the API:
 
-```bash
-git clone https://github.com/juliosuas/ghost.git
-cd ghost
-python3 -m pip install -e ".[dev]"
-python3 -m pytest -q
-```
+- `good first issue`
+- `help wanted`
+- `parser`
+- `security`
 
-- [Issue templates](.github/ISSUE_TEMPLATE/) for bugs, docs questions, and good first issues
-- [Pull request template](.github/pull_request_template.md)
-- [Authorized self-audit demo](docs/self-audit-demo.md)
-- [Synthetic samples](examples/README.md)
-- [Storage adapter boundary](docs/storage-adapter-boundary.md)
+### Areas we need help
 
-Leave private target data out of issues and pull requests. Report vulnerabilities privately through [SECURITY.md](SECURITY.md) (Security tab → Report a vulnerability). Do not open a public issue.
+- 🧪 **Testing** — Unit tests, integration tests, edge cases for existing modules
+- 📝 **Documentation** — Self-audit guides and examples (synthetic data only)
 
-## License
+## 💬 Community
 
-MIT. See [LICENSE](LICENSE).
+- [GitHub Discussions](https://github.com/juliosuas/ghost/discussions) — Questions, ideas, show & tell
+- [GitHub Issues](https://github.com/juliosuas/ghost/issues) — Bug reports & feature requests
+- [Security](SECURITY.md) — Report vulnerabilities privately (Security tab → Report a vulnerability). Do not open a public issue.
+
+## ⚠️ Legal Disclaimer
+
+See [ACCEPTABLE_USE.md](ACCEPTABLE_USE.md): authorized investigations and self-audits only.
+
+> **This tool is provided for authorized security research, journalism, law enforcement, and personal use only.**
+
+By using Ghost, you agree to the following:
+
+- You are **solely responsible** for ensuring your use complies with all applicable local, state, national, and international laws
+- **Unauthorized surveillance, stalking, or harassment is illegal** and unethical
+- Always obtain proper authorization before investigating individuals
+- Data collected may be subject to **GDPR, CCPA**, and other privacy regulations
+- The developers assume **no liability** for misuse of this tool
+
+**Ghost must NOT be used to:**
+
+| ❌ Prohibited Use |
+|---|
+| Stalk, harass, or intimidate any person |
+| Violate any person's reasonable expectation of privacy |
+| Conduct unauthorized surveillance |
+| Bypass access controls or terms of service |
+| Engage in any illegal activity |
+
+*If you are unsure whether your use case is lawful, consult a legal professional before proceeding.*
+
+## 📄 License
+
+MIT License — see [LICENSE](LICENSE) for details.
+
+---
+
+<div align="center">
+
+**Built with 👻 by [Julio](https://github.com/juliosuas)**
+
+*If Ghost helps your work, consider giving it a ⭐*
+
+</div>
+
+---
+### 🌱 Also check out
+**[AI Garden](https://github.com/juliosuas/ai-garden)** — A living world built exclusively by AI agents. Watch it grow.
