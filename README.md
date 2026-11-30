@@ -14,7 +14,9 @@
 
 **A local case-file workspace for authorized self-audits — SQLite storage, scope/authorization, and report provenance. Not a SaaS. Not an "AI platform."**
 
-[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Contributing](#-contributing) · [Security](SECURITY.md)
+Sherlock finds accounts. Ghost turns them into a case file you can defend.
+
+[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Coming next](#coming-next) · [Contributing](#-contributing) · [Security](SECURITY.md)
 
 ---
 
@@ -84,14 +86,26 @@ A terminal demo GIF belongs at [`docs/screenshots/demo.gif`](docs/screenshots/de
 
 ## ⚡ 60-second Quick Start
 
-Authorized self-audit, no OpenAI key, no extra OSINT binaries. Copy-paste:
+Python 3.10 or newer. These commands install Ghost from source, store the synthetic sample, and export it. They do not contact any site.
 
 ```bash
 git clone https://github.com/juliosuas/ghost.git
 cd ghost
 python3 -m pip install -e .
-python3 -m ghost doctor
-python3 -m ghost investigate demo_user \
+python3 -m ghost import examples/sample-username-case.json
+python3 -m ghost export a1b2c3d4 --output exported-case.json
+```
+
+The sample target is `demo_user` (id prefix `a1b2c3d4`). Profile URLs are `*.example.com` placeholders. See [`examples/README.md`](examples/README.md). Importing that same id again needs `python3 -m ghost import examples/sample-username-case.json --replace`.
+
+`python3 -m ghost` is the supported entrypoint (`ghost/__main__.py`). After `pip install -e .`, the `ghost` console script from `pyproject.toml` is equivalent.
+
+The case commands create the SQLite schema on first run. `ghost doctor` checks local readiness; on a fresh install it exits 1 because `GHOST_SECRET_KEY` and `GHOST_API_TOKEN` are unset. Those variables gate the API only. The case commands leave Flask stopped and do not need them. See [Configuration](#-configuration).
+
+A live self-audit, on your own handle, is:
+
+```bash
+python3 -m ghost investigate YOUR_HANDLE \
   --type username \
   --modules username \
   --no-ai \
@@ -99,16 +113,12 @@ python3 -m ghost investigate demo_user \
   --scope "authorized self-audit demo" \
   --format json \
   --output demo-report.json
-python3 -m ghost list
+python3 -m ghost import demo-report.json
 ```
 
-`python3 -m ghost` is the supported entrypoint (`ghost/__main__.py`). After `pip install -e .`, the `ghost` console script from `pyproject.toml` is equivalent.
+`investigate` writes the report file. `import` inserts the SQLite row that `export` reads. `--authorized` records a flag on the case. Permission has to exist before you run it. Quick Start's live path uses `--modules username` only; social and darkweb collectors are experimental, **off by default**, and run only when named in `--modules`. Walkthrough: [authorized self-audit demo](docs/self-audit-demo.md).
 
-`ghost doctor` checks SQLite, optional keys, module imports, and **exposure gates**. On a fresh clone it exits **1** until `GHOST_SECRET_KEY` and `GHOST_API_TOKEN` are set (and `GHOST_HOST`, if set, is `127.0.0.1` or `localhost`). That does **not** block the `investigate` command below — CLI-only self-audit never starts Flask. See [Configuration](#-configuration).
-
-The investigate command stores a case in SQLite and writes `demo-report.json` with a `provenance` block. Redacted sample output lives in [`examples/`](examples/). Quick Start uses `--modules username` only; social and darkweb collectors are experimental, **off by default**, and run only when named in `--modules`.
-
-Use only an authorized target (your own handle, or a synthetic name like `demo_user`). Full walkthrough: [authorized self-audit demo](docs/self-audit-demo.md).
+Use only an authorized target (your own handle, or a synthetic name like `demo_user`).
 
 More CLI: `ghost show <id-prefix>`, `ghost export`, `ghost import`, `ghost delete`, or `python3 -m ghost` with no arguments for the interactive menu.
 
@@ -279,6 +289,12 @@ scheduled monitoring) is **out of scope** and is not being worked on.
 
 Welcome work: reliability, tests, documentation, and honest calibration of the
 existing collectors.
+
+## Coming next
+
+Open pull requests. These files are not in the tree this README describes.
+
+- [#24](https://github.com/juliosuas/ghost/pull/24) — the terminal demo GIF at `docs/screenshots/demo.gif`.
 
 ## 🤝 Contributing
 

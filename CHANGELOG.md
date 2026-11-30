@@ -44,6 +44,8 @@ The package version in `pyproject.toml` is **0.1.0**. There is no GitHub release
 - README install path: editable source install is supported; `pip install ghost-osint` is marked unpublished (PyPI 404).
 - README claims calibrated to the current CLI: OpenAI is optional, dashboard HTML is not shipped, PDF needs `weasyprint`, username coverage is 70 built-in HTTP checks plus optional Sherlock.
 - README roadmap replaced with an explicit out-of-scope note; "Areas We Need Help" narrowed to testing and self-audit docs (no new modules, dashboard, or translations).
+- README 60-second Quick Start uses the synthetic sample (`ghost import` / `ghost export`) so the first commands do not contact any site; `ghost doctor` is documented as an API readiness check that exits 1 on a fresh install, not as a step in the copy-paste. Coming next lists only open PR #24 (demo GIF).
+- README and the self-audit demo now match the CLI: `ghost investigate` writes the report file; `ghost import` (or the API) inserts the SQLite case.
 
 ### Fixed
 
