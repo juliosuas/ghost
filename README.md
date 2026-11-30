@@ -8,12 +8,13 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg?style=for-the-badge)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-linux%20%7C%20macos%20%7C%20windows-lightgrey.svg?style=for-the-badge)](#installation)
 [![CI](https://img.shields.io/github/actions/workflow/status/juliosuas/ghost/ci.yml?branch=main&style=for-the-badge&logo=githubactions&label=CI)](https://github.com/juliosuas/ghost/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/juliosuas/ghost/badge)](https://scorecard.dev/viewer/?uri=github.com/juliosuas/ghost)
 [![GitHub Stars](https://img.shields.io/github/stars/juliosuas/ghost?style=for-the-badge&logo=github)](https://github.com/juliosuas/ghost/stargazers)
 [![GitHub Issues](https://img.shields.io/github/issues/juliosuas/ghost?style=for-the-badge)](https://github.com/juliosuas/ghost/issues)
 
 **A local case-file workspace for authorized self-audits — SQLite storage, scope/authorization, and report provenance. Not a SaaS. Not an "AI platform."**
 
-[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Contributing](#-contributing)
+[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Contributing](#-contributing) · [Security](SECURITY.md)
 
 ---
 
@@ -78,7 +79,7 @@ A terminal demo GIF belongs at [`docs/screenshots/demo.gif`](docs/screenshots/de
 
 - 📄 **Reports** — HTML and JSON always; PDF when the optional `weasyprint` extra is installed
 - 🗺️ **Entity graph API** — D3-compatible JSON at `/api/investigation/<id>/graph` (dashboard HTML is not shipped yet)
-- 🖥️ **CLI** — Rich interface, `ghost doctor`, and case-file commands (`list`, `show`, `export`, `import`, `delete`)
+- 🖥️ **CLI** — Rich interface, `ghost doctor`, and case-file commands (`list`, `show`, `export`, `import`, `ingest`, `delete`)
 - 🔌 **REST API** — Flask at `python -m ghost.backend.server` (loopback by default). Case-data routes require `GHOST_API_TOKEN`; `authorized_use: true` is still required as case-file policy.
 
 ## ⚡ 60-second Quick Start
@@ -125,6 +126,20 @@ python3 -m pip install -e .
 
 `requirements.txt` is a broader dependency pin used by the Docker image. For local CLI work, the editable install above is the path CI and the `ghost` script expect.
 
+A pip or pipx install does **not** keep the SQLite database or investigation reports inside `site-packages` (those paths are wiped on reinstall or upgrade). Ghost writes them under a private home directory:
+
+| Precedence | Database | Investigations and reports |
+|---|---|---|
+| `DATABASE_URL` (if set) | that SQLite file | still under the home below |
+| `GHOST_HOME` | `$GHOST_HOME/data/ghost.db` | `$GHOST_HOME/investigations/` |
+| platformdirs (default) | `user_data_dir("ghost")/data/ghost.db` | `user_data_dir("ghost")/investigations/` |
+
+On Linux the platformdirs default is `~/.local/share/ghost`. The home directory is created mode `0700` and the database file mode `0600`. Override the home with `GHOST_HOME=/var/lib/ghost` (or any absolute path). A relative `GHOST_HOME` is resolved against the process working directory; `ghost doctor` warns when that happens. `DATABASE_URL` overrides only the database file and takes precedence over `GHOST_HOME`. `ghost doctor` prints the resolved data path and which of `DATABASE_URL`, `GHOST_HOME`, or `platformdirs` won.
+
+Importing `ghost.core.config` calls `prepare_storage()` immediately. That creates the home directory and, when allowed, copies a legacy database before the CLI or API uses those paths.
+
+If a previous install left `ghost.db` inside the package, Ghost copies it with the SQLite backup API (so uncheckpointed WAL data is included) into the new location once — only when the new file is absent and `DATABASE_URL` is unset. The original file is left in place and is never overwritten. Investigation reports that are still under the package `investigations/` directory are not migrated; `ghost doctor` warns when those files are present.
+
 ### PyPI
 
 `pip install ghost-osint` is **not published yet**. The package name in `pyproject.toml` is `ghost-osint`; install from source until a GitHub release is tagged (see [CHANGELOG.md](CHANGELOG.md)).
@@ -136,8 +151,11 @@ git clone https://github.com/juliosuas/ghost.git
 cd ghost
 cp .env.example .env   # set GHOST_SECRET_KEY and GHOST_API_TOKEN; required by env_file
 docker-compose up -d
-# REST API → http://127.0.0.1:5000  (published on loopback only; dashboard HTML is not shipped)
+# REST API → http://127.0.0.1:5000 by default (loopback only; dashboard HTML is not shipped)
+# If .env sets GHOST_PORT, the host and the container both use that port.
 ```
+
+The image sets `GHOST_HOME=/app/ghost`. Compose persists that home with named volumes `ghost_data` (`/app/ghost/data`) and `ghost_investigations` (`/app/ghost/investigations`). Those are not host binds: if `./data` or `./investigations` is missing, Docker would create it as root and uid 1000 could not write.
 
 ## 🔧 Configuration
 
@@ -161,15 +179,20 @@ Copy `.env.example` to `.env` and add your API keys:
 
 Ghost v2 stores investigations, findings, entities, and graph relationships in
 SQLite by default instead of JSON files. This gives local users durable,
-queryable storage without requiring a separate database server.
+queryable storage without requiring a separate database server. The file lives
+under the home from the [install section](#-installation) (`<home>/data/ghost.db`),
+not inside the package directory.
 
 ```env
+# optional; overrides the database file only
 DATABASE_URL=sqlite:///ghost.db
+# optional; home for data/ and investigations/
+GHOST_HOME=/var/lib/ghost
 ```
 
-Relative SQLite paths resolve under `ghost/data/`, so the line above stores the
-database at `ghost/data/ghost.db` (same as `.env.example`). Use an absolute path
-such as `sqlite:////home/me/ghost.db` to store it elsewhere.
+Relative SQLite paths resolve under `<home>/data/`, so the `DATABASE_URL` line
+above stores the database at `<home>/data/ghost.db` (same as `.env.example`). Use
+an absolute path such as `sqlite:////home/me/ghost.db` to store it elsewhere.
 
 PostgreSQL is not supported; it stays behind the storage adapter boundary. For now,
 non-SQLite `DATABASE_URL` values fail explicitly so deployments do not silently
@@ -211,6 +234,26 @@ curl -X POST http://127.0.0.1:5000/api/investigate \
   -d '{"target": "demo_user", "input_type": "username", "authorized_use": true, "scope": "authorized self-audit"}'
 ```
 
+## Ingest results from other tools
+
+Sherlock finds accounts. Ghost turns them into a case file you can defend. For an authorized self-audit, or another investigation you are allowed to run, import a **local** report:
+
+```bash
+python3 -m ghost ingest sherlock-demo_user.csv --tool sherlock --authorized --scope "authorized self-audit"
+python3 -m ghost ingest maigret-demo_user_simple.json --tool maigret --case demo_user
+python3 -m ghost ingest holehe_1710000000_demo_user@example.com_results.csv --tool holehe --case demo_user@example.com
+```
+
+`ghost ingest` does not contact the network, launch the other tool, or run `investigate`. A file larger than 50 MB is refused: `stat` rejects it before reading, and the read itself stops after one byte past that cap. Invalid files import nothing (one database transaction). Each record stores the tool name, tool version when the file has one, the UTC ingest time, the SHA-256 of the file, and the URL exactly as written.
+
+| Tool | What Ghost accepts |
+|---|---|
+| Sherlock | `--csv` (`username,name,url_main,url_user,exists,http_status,response_time_s`; `exists` is Claimed / Available / Unknown / Illegal / WAF). `--txt` (one URL per line, then `Total Websites Username Detected On : N`). A console transcript (`[*] Checking username …`, `[+] Site: URL`, `[*] Search completed with N results`), including ANSI colors. A JSON array of those CSV rows, or a site-keyed object with the same fields. Sherlock's `--json` flag loads a site manifest and is rejected. These files do not include a tool version. |
+| Maigret | `--json simple` (one object keyed by site) and `--json ndjson` (one claimed site per line, with `sitename`). Rows must be `Claimed`, which is all Maigret writes. No tool version in the file. |
+| Holehe | `--csv` columns `name,domain,method,frequent_rate_limit,rateLimit,exists,emailrecovery,phoneNumber,others`, or the error-row header that includes `error`. Booleans are `True` / `False`. The email is not a column: pass `--case`, or keep Holehe's `holehe_<timestamp>_<email>_results.csv` name. No tool version in the file. |
+
+HTML and Markdown reports escape every imported field. Profile links are rendered only for `http` and `https` URLs; the stored URL is not rewritten. `ghost investigate --format markdown` writes the Markdown report.
+
 ## 🏗️ Architecture
 
 ```
@@ -247,7 +290,7 @@ Contributions are welcome! Here's how to get started:
 4. **Push** to the branch: `git push origin feature/amazing-module`
 5. **Open** a Pull Request
 
-CI runs Ruff and pytest on Python 3.10, 3.11, and 3.12. PRs should include proof plus screenshots or terminal output when user-facing behavior changes.
+CI runs Ruff and pytest on Python 3.10, 3.11, and 3.12, and pip-audit on Python 3.12. PRs should include proof plus screenshots or terminal output when user-facing behavior changes.
 
 Good first issues and docs questions have templates under [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Please do not include private target data.
 
@@ -260,6 +303,7 @@ Good first issues and docs questions have templates under [`.github/ISSUE_TEMPLA
 
 - [GitHub Discussions](https://github.com/juliosuas/ghost/discussions) — Questions, ideas, show & tell
 - [GitHub Issues](https://github.com/juliosuas/ghost/issues) — Bug reports & feature requests
+- [Security](SECURITY.md) — Report vulnerabilities privately (Security tab → Report a vulnerability). Do not open a public issue.
 
 ## ⚠️ Legal Disclaimer
 
