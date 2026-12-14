@@ -49,6 +49,7 @@ The package version in `pyproject.toml` is **0.1.0**. There is no GitHub release
 
 ### Fixed
 
+- The CLI prints case text (targets, scopes, summaries, findings, errors) as plain text. Rich used to read `[...]` in it as markup: bracketed text disappeared, and an unmatched closing tag such as `[/internal]` in a scope made `ghost list` and `ghost show` exit with a `MarkupError` traceback.
 - README SQLite example `sqlite:///./ghost/data/ghost.db` resolved to `/ghost/data/ghost.db` at the filesystem root. It now uses `sqlite:///ghost.db` (stored at `ghost/data/ghost.db`), matching `.env.example`.
 
 ### Notes for the next tag
