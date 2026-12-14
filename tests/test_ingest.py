@@ -531,6 +531,54 @@ class TestUntrustedExports:
         ReportGenerator().generate(result.investigation, "md", str(md_path))
         assert "<script>" not in md_path.read_text(encoding="utf-8")
 
+    def test_terminal_output_keeps_brackets_as_text(self, monkeypatch):
+        from rich.console import Console
+
+        # Wide enough that the list table does not wrap the scope cell.
+        monkeypatch.setattr("ghost.ui.cli.console", Console(width=200))
+        scope = "self-audit [demo_user accounts] [/internal]"
+        runner = CliRunner()
+        ingested = runner.invoke(
+            cli, ["ingest", str(FIXTURES / "sherlock-demo_user.csv"), "--tool", "sherlock", "--scope", scope]
+        )
+        assert ingested.exit_code == 0, ingested.output
+        case_id = list_investigations()[0]["id"]
+
+        listed = runner.invoke(cli, ["list"])
+        assert listed.exit_code == 0, listed.output
+        assert scope in listed.output
+
+        shown = runner.invoke(cli, ["show", case_id])
+        assert shown.exit_code == 0, shown.output
+        assert f"Scope: {scope}" in shown.output
+
+        kept = runner.invoke(cli, ["delete", case_id], input="n\n")
+        assert kept.exit_code == 0, kept.output
+        assert "Delete cancelled." in kept.output
+
+    def test_findings_tree_keeps_brackets_as_text(self, monkeypatch):
+        import io
+
+        from rich.console import Console
+
+        from ghost.ui import cli as cli_module
+
+        buffer = io.StringIO()
+        monkeypatch.setattr(cli_module, "console", Console(file=buffer, width=200))
+        investigation = Investigation("demo_user", "username", scope="[/scope]")
+        investigation.summary = "Summary [bold]not bold[/bold] [/x]"
+        investigation.findings = {
+            "username": {"profiles": ["[/b]"], "title": "Demo [/i] page"},
+            "domain": {"error": "lookup failed [/err]"},
+        }
+        investigation.errors = ["module crashed [/oops]"]
+
+        cli_module.display_results(investigation)
+        output = buffer.getvalue()
+        for text in ("Summary [bold]not bold[/bold] [/x]", "[/b]", "Demo [/i] page", "lookup failed [/err]"):
+            assert text in output
+        assert "module crashed [/oops]" in output
+
 
 class TestCli:
     def test_ingest_command_and_rejects_invalid_files(self):
