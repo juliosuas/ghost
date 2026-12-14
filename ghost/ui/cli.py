@@ -7,10 +7,9 @@ from pathlib import Path
 
 import click
 from rich.console import Console
-from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
-from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TimeElapsedColumn
+from rich.progress import Progress, ProgressColumn, SpinnerColumn, TextColumn, BarColumn, TimeElapsedColumn
 from rich.prompt import Prompt, Confirm
 from rich.tree import Tree
 from rich.text import Text
@@ -32,15 +31,25 @@ from ghost.core.ingest import IngestError, ingest_file
 console = Console()
 
 
-def _plain(value) -> str:
-    """Return case data as literal text for Rich markup strings.
+def _text(*parts) -> Text:
+    """Build literal Rich text from plain values and (text, style) pairs.
 
     Targets, scopes, summaries, and module findings come from user input,
-    imported case files, and ingested tool reports. Rich would otherwise read
-    "[...]" in them as markup: the text disappears, or an unmatched "[/...]"
-    raises MarkupError.
+    imported case files, and ingested tool reports. Printed as markup, Rich
+    reads "[...]" in them as tags: the text disappears, or an unmatched
+    "[/...]" raises MarkupError. Text renderables keep them literal.
     """
-    return escape(str(value))
+    return Text.assemble(*(part if isinstance(part, tuple) else str(part) for part in parts))
+
+
+class _StatusColumn(ProgressColumn):
+    """Progress status field as literal text (dim unless already a Text)."""
+
+    def render(self, task) -> Text:
+        status = task.fields.get("status", "")
+        if isinstance(status, Text):
+            return status
+        return Text(str(status), style="dim")
 
 
 BANNER = """
@@ -75,9 +84,9 @@ def print_banner():
 def create_progress():
     return Progress(
         SpinnerColumn(style="green"),
-        TextColumn("[bold green]{task.description}"),
+        TextColumn("{task.description}", style="bold green", markup=False),
         BarColumn(bar_width=30, style="green", complete_style="bold green"),
-        TextColumn("[dim]{task.fields[status]}"),
+        _StatusColumn(),
         TimeElapsedColumn(),
         console=console,
     )
@@ -205,13 +214,13 @@ def list_cases(limit, offset, as_json):
 
     for inv in investigations:
         table.add_row(
-            _plain((inv.get("id") or "")[:8]),
-            _plain(inv.get("target") or ""),
-            _plain(inv.get("input_type") or ""),
-            _plain(inv.get("status") or ""),
+            _text(str(inv.get("id") or "")[:8]),
+            _text(inv.get("target") or ""),
+            _text(inv.get("input_type") or ""),
+            _text(inv.get("status") or ""),
             f"{float(inv.get('risk_score') or 0):.0%}",
             "yes" if inv.get("authorized_use") else "no",
-            _plain(inv.get("scope") or ""),
+            _text(inv.get("scope") or ""),
         )
 
     if investigations:
@@ -237,24 +246,36 @@ def show(investigation_id, as_json):
 
     console.print(
         Panel(
-            f"[bold green]ID:[/bold green] {_plain(investigation['id'])}\n"
-            f"[bold green]Target:[/bold green] {_plain(investigation['target'])}\n"
-            f"[bold green]Type:[/bold green] {_plain(investigation['input_type'])}\n"
-            f"[bold green]Status:[/bold green] {_plain(investigation['status'])}\n"
-            f"[bold green]Risk:[/bold green] {float(investigation.get('risk_score') or 0):.0%}\n"
-            f"[bold green]Authorized:[/bold green] {'yes' if investigation.get('authorized_use') else 'no'}\n"
-            f"[bold green]Scope:[/bold green] {_plain(investigation.get('scope') or '')}",
+            _text(
+                ("ID:", "bold green"),
+                f" {investigation['id']}\n",
+                ("Target:", "bold green"),
+                f" {investigation['target']}\n",
+                ("Type:", "bold green"),
+                f" {investigation['input_type']}\n",
+                ("Status:", "bold green"),
+                f" {investigation['status']}\n",
+                ("Risk:", "bold green"),
+                f" {float(investigation.get('risk_score') or 0):.0%}\n",
+                ("Authorized:", "bold green"),
+                f" {'yes' if investigation.get('authorized_use') else 'no'}\n",
+                ("Scope:", "bold green"),
+                f" {investigation.get('scope', '')}",
+            ),
             title="[bold green]CASE FILE[/bold green]",
             border_style="green",
         )
     )
 
     if investigation.get("summary"):
-        console.print(Panel(_plain(investigation["summary"]), title="Summary", border_style="green"))
+        console.print(Panel(_text(investigation["summary"]), title="Summary", border_style="green"))
 
     graph = get_graph_data(investigation["id"]) or {"nodes": [], "links": []}
     console.print(
-        f"[dim]Findings modules:[/dim] {_plain(', '.join(sorted(investigation.get('findings', {}).keys())) or 'none')}"
+        _text(
+            ("Findings modules:", "dim"),
+            f" {', '.join(sorted(investigation.get('findings', {}).keys())) or 'none'}",
+        )
     )
     console.print(f"[dim]Graph:[/dim] {len(graph['nodes'])} nodes, {len(graph['links'])} links")
 
@@ -273,7 +294,7 @@ def export_case(investigation_id, output):
     output = output or Path(f"ghost-case-{investigation['id']}.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(investigation, indent=2, default=str), encoding="utf-8")
-    console.print(f"[green]Exported case[/green] {_plain(investigation['id'])} [dim]to[/dim] {_plain(output)}")
+    console.print(_text(("Exported case", "green"), f" {investigation['id']} ", ("to", "dim"), f" {output}"))
 
 
 @cli.command(name="import")
@@ -296,7 +317,7 @@ def import_case(case_file, replace):
         raise click.ClickException(f"Case {case_data['id']} already exists. Re-run with --replace to overwrite it.")
 
     save_investigation(case_data)
-    console.print(f"[green]Imported case[/green] {_plain(case_data['id'])} [dim]from[/dim] {_plain(case_file)}")
+    console.print(_text(("Imported case", "green"), f" {case_data['id']} ", ("from", "dim"), f" {case_file}"))
 
 
 @cli.command()
@@ -329,10 +350,16 @@ def ingest(source_file, tool, case, scope, authorized):
 
     action = "Created case" if result.created else "Updated case"
     console.print(
-        f"[green]{action}[/green] {_plain(result.investigation['id'])} "
-        f"[dim]target[/dim] {_plain(result.investigation['target'])} "
-        f"[dim]records[/dim] {result.imported_records} "
-        f"[dim]sha256[/dim] {result.source_sha256}"
+        _text(
+            (action, "green"),
+            f" {result.investigation['id']} ",
+            ("target", "dim"),
+            f" {result.investigation['target']} ",
+            ("records", "dim"),
+            f" {result.imported_records} ",
+            ("sha256", "dim"),
+            f" {result.source_sha256}",
+        )
     )
 
 
@@ -348,13 +375,13 @@ def delete_case(investigation_id, yes):
         raise click.ClickException(f"Investigation prefix '{investigation_id}' is ambiguous")
 
     if not yes and not Confirm.ask(
-        f"Delete case {_plain(investigation['id'])} for {_plain(investigation['target'])}?", default=False
+        _text(f"Delete case {investigation['id']} for {investigation['target']}?"), default=False
     ):
         console.print("[dim]Delete cancelled.[/dim]")
         return
 
     if delete_investigation(investigation["id"]):
-        console.print(f"[green]Deleted case[/green] {_plain(investigation['id'])}")
+        console.print(_text(("Deleted case", "green"), f" {investigation['id']}"))
     else:
         raise click.ClickException(f"Could not delete case {investigation['id']}")
 
@@ -428,7 +455,9 @@ def interactive_menu():
 
         fmt = Prompt.ask("[green]Report format", choices=["html", "pdf", "json", "markdown"], default="html")
 
-        if Confirm.ask(f"[green]Start investigation on [bold]{_plain(target)}[/bold]?", default=True):
+        if Confirm.ask(
+            _text(("Start investigation on ", "green"), (target, "bold green"), ("?", "green")), default=True
+        ):
             run_investigation(target, input_type, modules, None, fmt)
 
 
@@ -452,12 +481,20 @@ def run_investigation(
         console.print()
         console.print(
             Panel(
-                f"[bold green]TARGET:[/bold green] {_plain(target)}\n"
-                f"[bold green]TYPE:[/bold green] {_plain(input_type)}\n"
-                f"[bold green]MODULES:[/bold green] {_plain(', '.join(modules)) if modules else 'auto'}\n"
-                f"[bold green]AI:[/bold green] {'disabled' if no_ai else 'enabled when configured'}\n"
-                f"[bold green]SCOPE:[/bold green] {_plain(scope)}\n"
-                f"[bold green]AUTHORIZED:[/bold green] {'yes' if authorized else 'not acknowledged'}",
+                _text(
+                    ("TARGET:", "bold green"),
+                    f" {target}\n",
+                    ("TYPE:", "bold green"),
+                    f" {input_type}\n",
+                    ("MODULES:", "bold green"),
+                    f" {', '.join(modules) if modules else 'auto'}\n",
+                    ("AI:", "bold green"),
+                    f" {'disabled' if no_ai else 'enabled when configured'}\n",
+                    ("SCOPE:", "bold green"),
+                    f" {scope}\n",
+                    ("AUTHORIZED:", "bold green"),
+                    f" {'yes' if authorized else 'not acknowledged'}",
+                ),
                 title="[bold green]INVESTIGATION STARTING[/bold green]",
                 border_style="green",
             )
@@ -476,14 +513,14 @@ def run_investigation(
                     return
 
                 if module not in module_tasks:
-                    module_tasks[module] = progress.add_task(f"  {_plain(module)}", total=100, status=_plain(status))
+                    module_tasks[module] = progress.add_task(f"  {module}", total=100, status=status)
 
                 if status == "done":
-                    progress.update(module_tasks[module], completed=100, status=_plain(detail))
+                    progress.update(module_tasks[module], completed=100, status=detail)
                 elif status == "error":
-                    progress.update(module_tasks[module], completed=100, status=f"[red]{_plain(detail)}[/red]")
+                    progress.update(module_tasks[module], completed=100, status=_text((str(detail), "red")))
                 else:
-                    progress.update(module_tasks[module], completed=50, status=_plain(detail))
+                    progress.update(module_tasks[module], completed=50, status=detail)
 
                 # Update main progress
                 done_count = sum(1 for m in module_tasks.values() if progress.tasks[m].completed >= 100)
@@ -511,7 +548,7 @@ def run_investigation(
         console.print()
         console.print(
             Panel(
-                f"[bold green]Report saved to:[/bold green] {_plain(report_path)}",
+                _text(("Report saved to:", "bold green"), f" {report_path}"),
                 border_style="green",
             )
         )
@@ -528,7 +565,7 @@ def display_results(investigation):
     if inv.get("summary"):
         console.print(
             Panel(
-                _plain(inv["summary"]),
+                _text(inv["summary"]),
                 title="[bold green]EXECUTIVE SUMMARY[/bold green]",
                 border_style="green",
             )
@@ -548,10 +585,10 @@ def display_results(investigation):
     tree = Tree("[bold green]Investigation Findings[/bold green]")
     for module, data in inv.get("findings", {}).items():
         if isinstance(data, dict) and "error" not in data:
-            branch = tree.add(f"[green]{_plain(module)}[/green]")
+            branch = tree.add(_text((str(module), "green")))
             _add_dict_to_tree(branch, data, depth=0, max_depth=2)
         elif isinstance(data, dict) and "error" in data:
-            tree.add(f"[red]{_plain(module)}: {_plain(data['error'])}[/red]")
+            tree.add(_text((f"{module}: {data['error']}", "red")))
 
     console.print(tree)
 
@@ -561,7 +598,7 @@ def display_results(investigation):
         err_table = Table(title="Errors", border_style="red", box=box.ROUNDED)
         err_table.add_column("Error", style="red")
         for err in inv["errors"]:
-            err_table.add_row(_plain(err))
+            err_table.add_row(_text(err))
         console.print(err_table)
 
 
@@ -575,24 +612,24 @@ def _add_dict_to_tree(tree, data, depth=0, max_depth=2):
             if key in ("raw", "all_tags", "encoding"):
                 continue
             if isinstance(val, dict):
-                branch = tree.add(f"[dim]{_plain(key)}:[/dim]")
+                branch = tree.add(_text((f"{key}:", "dim")))
                 _add_dict_to_tree(branch, val, depth + 1, max_depth)
             elif isinstance(val, list):
                 if len(val) == 0:
-                    tree.add(f"[dim]{_plain(key)}:[/dim] []")
+                    tree.add(_text((f"{key}:", "dim"), " []"))
                 elif len(val) <= 3:
-                    branch = tree.add(f"[dim]{_plain(key)}:[/dim]")
+                    branch = tree.add(_text((f"{key}:", "dim")))
                     for item in val:
                         if isinstance(item, dict):
                             sub = branch.add("")
                             _add_dict_to_tree(sub, item, depth + 1, max_depth)
                         else:
-                            branch.add(_plain(str(item)[:100]))
+                            branch.add(_text(str(item)[:100]))
                 else:
-                    tree.add(f"[dim]{_plain(key)}:[/dim] [{len(val)} items]")
+                    tree.add(_text((f"{key}:", "dim"), f" [{len(val)} items]"))
             else:
                 val_str = str(val)[:100]
-                tree.add(f"[dim]{_plain(key)}:[/dim] {_plain(val_str)}")
+                tree.add(_text((f"{key}:", "dim"), f" {val_str}"))
 
 
 def main():
