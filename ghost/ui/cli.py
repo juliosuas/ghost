@@ -263,6 +263,51 @@ def export_case(investigation_id, output):
     console.print(f"[green]Exported case[/green] {investigation['id']} [dim]to[/dim] {output}")
 
 
+def _case_shape_error(case_data: dict) -> str | None:
+    """Return why an imported case file cannot be stored, or None when it can.
+
+    Only checks the shapes that save_investigation reads, so a malformed
+    file gets a clean error instead of a traceback. Extra keys are allowed.
+    """
+    for key in ("id", "target", "input_type", "status", "started_at"):
+        value = case_data[key]
+        if key == "id" and isinstance(value, int) and not isinstance(value, bool):
+            continue
+        if not isinstance(value, str):
+            return f"{key} must be a string"
+    if case_data.get("completed_at") is not None and not isinstance(case_data.get("completed_at"), str):
+        return "completed_at must be a string or null"
+    risk = case_data.get("risk_score", 0.0)
+    if isinstance(risk, bool) or not isinstance(risk, (int, float)):
+        return "risk_score must be a number"
+
+    findings = case_data.get("findings", {})
+    if not isinstance(findings, dict):
+        return "findings must be an object"
+    for module_name, data in findings.items():
+        if not isinstance(data, dict):
+            return f"findings.{module_name} must be an object"
+        profiles = data.get("profiles", [])
+        if not isinstance(profiles, list) or not all(isinstance(item, dict) for item in profiles):
+            return f"findings.{module_name}.profiles must be a list of objects"
+    email_data = findings.get("email", {})
+    breaches = email_data.get("breaches", {})
+    if not isinstance(breaches, dict):
+        return "findings.email.breaches must be an object"
+    breach_list = breaches.get("breaches", [])
+    if not isinstance(breach_list, list) or not all(isinstance(item, dict) for item in breach_list):
+        return "findings.email.breaches.breaches must be a list of objects"
+
+    correlations = case_data.get("correlations", {})
+    if not isinstance(correlations, dict):
+        return "correlations must be an object"
+    for key in ("identities", "locations"):
+        items = correlations.get(key, [])
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            return f"correlations.{key} must be a list of objects"
+    return None
+
+
 @cli.command(name="import")
 @click.argument("case_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @click.option("--replace", is_flag=True, help="Replace an existing case with the same investigation ID")
@@ -270,13 +315,25 @@ def import_case(case_file, replace):
     """Import a portable JSON case file into the local SQLite store."""
     try:
         case_data = json.loads(case_file.read_text(encoding="utf-8"))
+    except UnicodeDecodeError as exc:
+        raise click.ClickException(f"Invalid JSON case file: not UTF-8 text ({exc.reason})") from exc
     except json.JSONDecodeError as exc:
         raise click.ClickException(f"Invalid JSON case file: {exc}") from exc
+
+    if not isinstance(case_data, dict):
+        raise click.ClickException("Invalid Ghost case file; expected a JSON object. Nothing was imported.")
 
     required = {"id", "target", "input_type", "status", "started_at"}
     missing = sorted(required - set(case_data))
     if missing:
         raise click.ClickException(f"Invalid Ghost case file; missing: {', '.join(missing)}")
+
+    if "completed_at" not in case_data:
+        raise click.ClickException("Invalid Ghost case file; missing: completed_at. Nothing was imported.")
+
+    shape_error = _case_shape_error(case_data)
+    if shape_error:
+        raise click.ClickException(f"Invalid Ghost case file; {shape_error}. Nothing was imported.")
 
     existing = get_investigation(case_data["id"])
     if existing and not replace:
