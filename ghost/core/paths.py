@@ -357,3 +357,23 @@ def prepare_storage(environ: Mapping[str, str] | None = None) -> GhostLayout:
 def mode_bits(path: Path) -> int:
     """Return the permission bits of ``path`` (the 0700/0600 portion)."""
     return stat.S_IMODE(path.stat().st_mode)
+
+
+def is_safe_case_id(case_id: object) -> bool:
+    """Return True when a case id is safe to use as one path component.
+
+    Case ids become directory and file names: the default report directory
+    ``investigations/<id>/`` and the default export file
+    ``ghost-case-<id>.json``. Ghost generates UUID ids, but ``ghost import``
+    accepts an id from a case file, so an id with a path separator, ``.`` or
+    ``..`` could point outside those locations. Integer ids are accepted
+    because they cannot contain separators.
+    """
+    if isinstance(case_id, bool) or not isinstance(case_id, (str, int)):
+        return False
+    text = str(case_id)
+    if not text or text in {".", ".."}:
+        return False
+    if "/" in text or "\\" in text or "\x00" in text:
+        return False
+    return Path(text).name == text
