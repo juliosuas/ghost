@@ -87,6 +87,8 @@ class ReportGenerator:
                 ext = "json"
             elif format in {"md", "markdown"}:
                 ext = "md"
+            elif format == "pdf":
+                ext = "pdf"
             else:
                 ext = "html"
             output_path = str(inv_dir / f"report.{ext}")
@@ -202,7 +204,8 @@ class ReportGenerator:
 
     def _generate_pdf(self, inv: dict, output_path: str) -> str:
         """Generate a PDF report via HTML intermediate."""
-        html_path = output_path.replace(".pdf", ".html")
+        path = Path(output_path)
+        html_path = str(path.with_name(path.name.replace(".pdf", ".html")))
         self._generate_html(inv, html_path)
         try:
             from weasyprint import HTML
