@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from jinja2 import Environment, FileSystemLoader
 
 from ghost.core.config import BASE_DIR, INVESTIGATIONS_DIR
+from ghost.core.paths import is_safe_case_id
 
 
 def _template_dir() -> Path:
@@ -76,12 +77,18 @@ class ReportGenerator:
         inv = {**inv, "provenance": self._build_provenance(inv)}
 
         if output_path is None:
+            if not is_safe_case_id(inv["id"]):
+                raise ValueError(
+                    f"Case id {inv['id']!r} is not a safe directory name; pass output_path to write the report."
+                )
             inv_dir = INVESTIGATIONS_DIR / inv["id"]
             inv_dir.mkdir(parents=True, exist_ok=True)
             if format == "json":
                 ext = "json"
             elif format in {"md", "markdown"}:
                 ext = "md"
+            elif format == "pdf":
+                ext = "pdf"
             else:
                 ext = "html"
             output_path = str(inv_dir / f"report.{ext}")
@@ -197,7 +204,8 @@ class ReportGenerator:
 
     def _generate_pdf(self, inv: dict, output_path: str) -> str:
         """Generate a PDF report via HTML intermediate."""
-        html_path = output_path.replace(".pdf", ".html")
+        path = Path(output_path)
+        html_path = str(path.with_name(path.name.replace(".pdf", ".html")))
         self._generate_html(inv, html_path)
         try:
             from weasyprint import HTML

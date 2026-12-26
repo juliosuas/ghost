@@ -18,6 +18,7 @@ from rich import box
 from ghost.core.investigator import GhostInvestigator
 from ghost.core.config import config
 from ghost.core.doctor import has_error, run_doctor_checks, summarize_doctor_checks
+from ghost.core.paths import is_safe_case_id
 from ghost.backend.db import (
     delete_investigation,
     get_graph_data,
@@ -257,7 +258,13 @@ def export_case(investigation_id, output):
     if investigation == "ambiguous":
         raise click.ClickException(f"Investigation prefix '{investigation_id}' is ambiguous")
 
-    output = output or Path(f"ghost-case-{investigation['id']}.json")
+    if output is None:
+        if not is_safe_case_id(investigation["id"]):
+            raise click.ClickException(
+                f"Case id {investigation['id']!r} is not a safe file name. "
+                "Pass --output to choose where to write the export."
+            )
+        output = Path(f"ghost-case-{investigation['id']}.json")
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(investigation, indent=2, default=str), encoding="utf-8")
     console.print(f"[green]Exported case[/green] {investigation['id']} [dim]to[/dim] {output}")
@@ -277,6 +284,12 @@ def import_case(case_file, replace):
     missing = sorted(required - set(case_data))
     if missing:
         raise click.ClickException(f"Invalid Ghost case file; missing: {', '.join(missing)}")
+
+    if not is_safe_case_id(case_data["id"]):
+        raise click.ClickException(
+            "Invalid Ghost case file; id must be a single file name "
+            "(no path separators, '.' or '..'). Nothing was imported."
+        )
 
     existing = get_investigation(case_data["id"])
     if existing and not replace:
