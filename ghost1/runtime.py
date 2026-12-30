@@ -1,7 +1,8 @@
 """Composition root for Ghost 1.0.
 
 ``build_runtime`` is the only place that turns an environ mapping into Config,
-Layout, and Store. Importing this module does not prepare storage.
+Layout, Store, collectors, and the reporter. Importing this module does not
+prepare storage.
 """
 
 from __future__ import annotations
@@ -12,9 +13,12 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
+from ghost1.collectors import build_registry
+from ghost1.collectors.protocol import Collector
 from ghost1.config import parse_config
 from ghost1.domain import Config, Layout
 from ghost1.paths import prepare_storage
+from ghost1.report import Reporter
 from ghost1.store import Store
 
 
@@ -23,6 +27,9 @@ class Runtime:
     config: Config
     layout: Layout
     store: Store
+    collectors: dict[str, Collector]
+    reporter: Reporter
+    environ: dict[str, str]
 
 
 def _merged_environ(environ: Mapping[str, str], *, cwd: Path) -> dict[str, str]:
@@ -45,4 +52,13 @@ def build_runtime(environ: Mapping[str, str], *, cwd: Path | str | None = None) 
     config = parse_config(merged)
     layout = prepare_storage(merged, cwd=working_dir)
     store = Store(layout.database_path)
-    return Runtime(config=config, layout=layout, store=store)
+    collectors = build_registry(config)
+    reporter = Reporter(layout)
+    return Runtime(
+        config=config,
+        layout=layout,
+        store=store,
+        collectors=collectors,
+        reporter=reporter,
+        environ=merged,
+    )

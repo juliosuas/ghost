@@ -294,13 +294,38 @@ class InvestigationRequest:
     use_ai: bool
 
 
+REPORT_PROVENANCE_KEYS = (
+    "generated_at",
+    "target",
+    "input_type",
+    "investigation_id",
+    "scope",
+    "authorized_use",
+    "modules_run",
+    "module_count",
+    "source_urls",
+    "source_url_count",
+    "module_errors",
+    "global_errors",
+)
+
+
 @dataclass(frozen=True)
 class Correlations:
     identities: list[Any] = field(default_factory=list)
     connections: list[Any] = field(default_factory=list)
     timeline: list[Any] = field(default_factory=list)
     locations: list[Any] = field(default_factory=list)
-    ai_insights: list[Any] = field(default_factory=list)
+    ai_insights: Any = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "identities": list(self.identities),
+            "connections": list(self.connections),
+            "timeline": list(self.timeline),
+            "locations": list(self.locations),
+            "ai_insights": self.ai_insights,
+        }
 
 
 @dataclass(frozen=True)
@@ -320,6 +345,27 @@ class InvestigationResult:
     risk_score: float
     errors: list[str]
 
+    def to_dict(self) -> dict[str, Any]:
+        correlations = (
+            self.correlations.to_dict() if isinstance(self.correlations, Correlations) else dict(self.correlations)
+        )
+        return {
+            "id": self.id,
+            "target": self.target,
+            "input_type": self.input_type,
+            "scope": self.scope,
+            "authorized_use": self.authorized_use,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
+            "status": self.status,
+            "findings": self.findings,
+            "correlations": correlations,
+            "ai_analysis": self.ai_analysis,
+            "summary": self.summary,
+            "risk_score": self.risk_score,
+            "errors": list(self.errors),
+        }
+
 
 @dataclass(frozen=True)
 class ReportProvenance:
@@ -333,8 +379,24 @@ class ReportProvenance:
     module_count: int
     source_urls: list[str]
     source_url_count: int
-    module_errors: list[Any]
+    module_errors: dict[str, Any]
     global_errors: list[str]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "generated_at": self.generated_at,
+            "target": self.target,
+            "input_type": self.input_type,
+            "investigation_id": self.investigation_id,
+            "scope": self.scope,
+            "authorized_use": self.authorized_use,
+            "modules_run": list(self.modules_run),
+            "module_count": self.module_count,
+            "source_urls": list(self.source_urls),
+            "source_url_count": self.source_url_count,
+            "module_errors": dict(self.module_errors),
+            "global_errors": list(self.global_errors),
+        }
 
 
 @dataclass(frozen=True)
@@ -383,6 +445,14 @@ class DoctorCheck:
     detail: str
     severity: DoctorSeverity
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "ok": self.ok,
+            "detail": self.detail,
+            "severity": self.severity,
+        }
+
 
 @dataclass(frozen=True)
 class DoctorReport:
@@ -390,3 +460,11 @@ class DoctorReport:
     error_count: int
     warning_count: int
     checks: tuple[DoctorCheck, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "error_count": self.error_count,
+            "warning_count": self.warning_count,
+            "checks": [check.to_dict() for check in self.checks],
+        }
