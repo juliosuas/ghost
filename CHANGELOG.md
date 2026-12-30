@@ -2,9 +2,24 @@
 
 Ghost follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-The package version in `pyproject.toml` is **0.1.0**. There is no GitHub release tag yet. **The next tag should be `v0.1.0`.** When that release is cut, move the items below under `## [0.1.0] - YYYY-MM-DD` and leave `## [Unreleased]` empty (or with post-tag work only).
+The package version in `pyproject.toml` is **1.0.0**. There is no GitHub release tag yet.
 
-## [Unreleased]
+## [1.0.0] - 2026-12-30
+
+### Changed
+
+- Ghost 1.0.0 is a rewrite of the 0.1.0 case-file tool. CLI commands, the Python investigator, the Flask API, collectors, ingest, reports, authorization, and provenance stay the same.
+- Importing `ghost.core.config` no longer creates the home directory or copies a legacy database. The CLI, API, and doctor open storage on first use.
+- `ghost import` parses the file through `Case.from_mapping`. A malformed file exits 1 with a clean error and writes nothing.
+- `--no-ai` copies config and clears the OpenAI key on that copy. It does not mutate the process-global config.
+- Doctor strings now match the runtime: the code default host is `127.0.0.1`, and Flask token auth is wired.
+
+### Migration
+
+- Existing SQLite case files at schema version 2 open in place. Older files missing `scope` or `authorized_use` still gain those columns on open.
+- Portable JSON case files from 0.1.0 still import. See [docs/MIGRATION.md](docs/MIGRATION.md).
+
+## [0.1.0]
 
 ### Security
 
@@ -51,7 +66,6 @@ The package version in `pyproject.toml` is **0.1.0**. There is no GitHub release
 
 - README SQLite example `sqlite:///./ghost/data/ghost.db` resolved to `/ghost/data/ghost.db` at the filesystem root. It now uses `sqlite:///ghost.db` (stored at `ghost/data/ghost.db`), matching `.env.example`.
 
-### Notes for the next tag
+### Notes
 
-- Tag **`v0.1.0`** from `main` after this docs work lands, matching `ghost/__init__.py` and `pyproject.toml`.
-- Do not treat this changelog entry as a behavior-breaking CLI release; it is discoverability and contributor onboarding.
+- 0.1.0 was never tagged. 1.0.0 is the first planned major version.
