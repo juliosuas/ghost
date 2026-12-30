@@ -93,9 +93,7 @@ def ingest_file(
     if existing is None:
         target = named_target if named_target is not None else parsed.subject
         if not target:
-            raise IngestError(
-                f"{tool_name} report has no subject. Pass --case <id or name> to choose the case file"
-            )
+            raise IngestError(f"{tool_name} report has no subject. Pass --case <id or name> to choose the case file")
         case_id = _create_case(
             store,
             target=target,
@@ -145,9 +143,7 @@ def _read_export_bytes(path: Path) -> bytes:
     with path.open("rb") as handle:
         blob = handle.read(MAX_INGEST_BYTES + 1)
     if len(blob) > MAX_INGEST_BYTES:
-        raise IngestError(
-            f"Refusing to import {path.name}: file grew past the {MAX_INGEST_BYTES} byte ingest limit"
-        )
+        raise IngestError(f"Refusing to import {path.name}: file grew past the {MAX_INGEST_BYTES} byte ingest limit")
     if blob == b"":
         raise IngestError(f"{path.name} is empty")
     return blob
@@ -412,9 +408,7 @@ def _sherlock_from_txt(text: str) -> ParsedExport:
             raise IngestError(f"sherlock TXT: unrecognized line {index + 1}")
         urls.append(line)
     if declared is not None and declared != len(urls):
-        raise IngestError(
-            f"sherlock TXT: total says {declared} websites but {len(urls)} URL lines were present"
-        )
+        raise IngestError(f"sherlock TXT: total says {declared} websites but {len(urls)} URL lines were present")
     records = [
         _record(
             source_format="txt",
@@ -475,9 +469,7 @@ def _sherlock_from_console(text: str) -> ParsedExport:
             continue
         raise IngestError(f"sherlock console: unrecognized line {line_no}")
     if footer is not None and footer != hits:
-        raise IngestError(
-            f"sherlock console: footer says {footer} results but {hits} claimed lines were present"
-        )
+        raise IngestError(f"sherlock console: footer says {footer} results but {hits} claimed lines were present")
     for row in records:
         row["subject"] = username
     return ParsedExport(username, "username", records)
@@ -492,10 +484,7 @@ def _sherlock_from_json(text: str) -> ParsedExport:
         )
     rows: list[dict[str, Any]]
     if isinstance(data, list):
-        rows = [
-            _sherlock_json_row(item, f"sherlock JSON item {index}")
-            for index, item in enumerate(data, start=1)
-        ]
+        rows = [_sherlock_json_row(item, f"sherlock JSON item {index}") for index, item in enumerate(data, start=1)]
     elif isinstance(data, dict):
         rows = []
         for site, item in data.items():

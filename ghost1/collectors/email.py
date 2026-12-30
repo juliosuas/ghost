@@ -147,10 +147,7 @@ class EmailCollector:
         if self.config.has_api_key("hunter_api_key"):
             try:
                 domain = email.split("@")[1]
-                url = (
-                    "https://api.hunter.io/v2/domain-search"
-                    f"?domain={domain}&api_key={self.config.hunter_api_key}"
-                )
+                url = f"https://api.hunter.io/v2/domain-search?domain={domain}&api_key={self.config.hunter_api_key}"
                 response = await self.ports.http.get(url)
                 if response.status == 200:
                     payload = response.json() or {}
@@ -159,8 +156,7 @@ class EmailCollector:
                         {
                             "service": "Hunter.io",
                             "related_emails": [
-                                {"email": item["value"], "type": item.get("type")}
-                                for item in emails[:HUNTER_EMAIL_CAP]
+                                {"email": item["value"], "type": item.get("type")} for item in emails[:HUNTER_EMAIL_CAP]
                             ],
                         }
                     )
