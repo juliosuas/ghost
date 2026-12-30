@@ -13,3 +13,23 @@ Findings include `email`, `validation`, `breaches`, `accounts`, `domain`, and `g
 This collector is on by default for email inputs. Default email routing also runs the username collector on the same target.
 
 Tests use synthetic addresses such as `demo_user@example.com`. They do not call live breach or mail APIs.
+
+## Inputs
+
+One email address. The collector trims and lowercases it.
+
+## Outputs
+
+`email`, `validation`, `breaches`, `accounts`, `domain`, `gravatar`.
+
+## Sources
+
+Local format and provider tables, DNS MX records, Have I Been Pwned when `HIBP_API_KEY` is set, a small set of public account endpoints, Hunter.io when `HUNTER_API_KEY` is set, WHOIS, and Gravatar.
+
+## Limits
+
+No new mail providers or breach sources were added in 1.0.0. Breach lookup stays empty without a HIBP key.
+
+## Failure behavior
+
+Each sub-check catches its own errors. A failed sub-check stores an `error` field or an empty result. The collector still returns the other sections.

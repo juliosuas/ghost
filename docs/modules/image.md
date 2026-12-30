@@ -9,3 +9,23 @@ Findings include `source`, `exif`, `reverse_search`, `faces`, `geolocation`, and
 This collector is on by default for image inputs.
 
 Tests use synthetic image bytes and local files. They do not fetch live photos.
+
+## Inputs
+
+A local file path or an `http`/`https` URL.
+
+## Outputs
+
+`source`, `exif`, `reverse_search`, `faces`, `geolocation`, `hashes`. A load failure returns `{"error": "..."}`.
+
+## Sources
+
+Local image bytes, EXIF via `exifread` or Pillow, optional Google Custom Search, optional `face_recognition`, and optional Nominatim reverse geocoding.
+
+## Limits
+
+Face detection and reverse geocoding run only when the optional libraries are installed. The collector does not upload the image to new search engines.
+
+## Failure behavior
+
+If the image cannot be loaded, the collector returns an error finding. Sub-check failures stay inside their section.

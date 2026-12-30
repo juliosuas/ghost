@@ -7,3 +7,23 @@ It searches Ahmia for the target string, checks Have I Been Pwned when `HIBP_API
 Findings include `target`, `input_type`, `ahmia`, `breaches`, `pastes`, and `dehashed`.
 
 Tests mock HTTP and use synthetic targets such as `demo_user`. They do not query live Ahmia, paste, or breach services.
+
+## Inputs
+
+The investigation target string and its input type.
+
+## Outputs
+
+`target`, `input_type`, `ahmia`, `breaches`, `pastes`, `dehashed`.
+
+## Sources
+
+Ahmia, Have I Been Pwned when `HIBP_API_KEY` is set, Google Custom Search when both Google keys are set. DeHashed stays unavailable without credentials.
+
+## Limits
+
+This collector is experimental and off by default. It does not add breach vendors.
+
+## Failure behavior
+
+A source error is stored on that section. The other sections still return.
