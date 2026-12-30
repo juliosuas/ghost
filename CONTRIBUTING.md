@@ -18,7 +18,30 @@ That extra matches CI (pytest and ruff). `make dev` also installs the optional `
 
 Copy `.env.example` to `.env` only when you need local keys. Do not commit `.env`, databases, or generated reports.
 
-The supported CLI entrypoint is `python3 -m ghost`.
+The supported CLI entrypoint is `python3 -m ghost`. After the editable install, the `ghost` console script is `ghost.cli:main` and is equivalent. The Flask API starts with `python3 -m ghost.backend.server`.
+
+Ghost 1.0.0 is the public package. The old import paths `ghost.core`, `ghost.ui`, `ghost.modules`, `ghost.ai`, and `ghost.backend.db` are gone.
+
+## Package layout
+
+```text
+ghost/                 # import package (version 1.0.0)
+  cli.py               # Click CLI
+  api.py               # Flask app factory
+  backend/server.py    # python -m ghost.backend.server
+  runtime.py           # composition root
+  store.py             # SQLite case store
+  ingest.py            # local Sherlock / Maigret / Holehe parsers
+  investigate.py       # investigation pipeline
+  collectors/          # username, email, phone, domain, image, geolocation, social, darkweb
+  report.py doctor.py analyze.py config.py paths.py domain.py
+templates/report.html
+examples/              # synthetic sample case and report snippet
+docs/                  # architecture, modules, migration, behavioral spec
+tests/                 # pytest suite, including tests/parity
+```
+
+Module contracts: [docs/modules.md](docs/modules.md). Architecture: [docs/architecture.md](docs/architecture.md). Public behavior: [docs/behavioral-spec.md](docs/behavioral-spec.md).
 
 ## Ruff and pytest
 
@@ -30,7 +53,15 @@ python -m ruff format --check ghost tests conftest.py
 python -m pytest -q
 ```
 
+Parity tests for the public CLI and API:
+
+```bash
+python -m pytest tests/parity -q
+```
+
 `make lint` checks `ghost/` and `tests/` only. Include `conftest.py` so you match CI. `make test` adds coverage; CI uses `python -m pytest -q`.
+
+Confirm the CLI surface with `python -m ghost --help`.
 
 ## Pull request checklist
 

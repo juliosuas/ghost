@@ -1,6 +1,6 @@
 # Expected JSON report snippet
 
-`ghost investigate … --format json` writes an `Investigation.to_dict()` payload plus a `provenance` object from `ghost.core.report_generator`. The excerpt below matches that contract for the synthetic username sample (fake handle only).
+`ghost investigate … --format json` writes the investigation payload plus a `provenance` object from `ghost.report`. The excerpt below matches that contract for the synthetic username sample (fake handle only).
 
 ```json
 {

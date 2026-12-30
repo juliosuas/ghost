@@ -1,8 +1,12 @@
 # Ghost 1.0 architecture
 
-Ghost 1.0 is a new implementation of the public contract in `docs/behavioral-spec.md`. It is not a wrap, move, or rename of the current `ghost/` tree. During the rewrite the new code lives in package `ghost1/`. The last cutover PR deletes `ghost/` and installs `ghost1` as the `ghost` import package so `python -m ghost`, `python -m ghost.backend.server`, and the `ghost` console script keep working.
+Ghost 1.0 is a rewrite of the public contract in `docs/behavioral-spec.md`. It is installed as the `ghost` import package so `python -m ghost`, `python -m ghost.backend.server`, and the `ghost` console script (`ghost.cli:main`) keep working.
 
-This design names data shapes first, then the composition root, then module boundaries. Laziness Protocol applies here: one typed model, one store, one collector protocol, no plugin framework, no process globals.
+The previous packages `ghost.core`, `ghost.modules`, `ghost.ai`, `ghost.ui`, and `ghost.backend.db` are gone. Importing those paths raises `ModuleNotFoundError`.
+
+This design names data shapes first, then the composition root, then module boundaries. One typed model, one store, one collector protocol, no plugin framework, no process globals.
+
+Per-module inputs, outputs, sources, limits, and failures are in [modules.md](modules.md). Data compatibility for existing SQLite files and JSON cases is in [migration-1.0.md](migration-1.0.md).
 
 ## 1. Data shapes
 
@@ -124,33 +128,21 @@ Every collector receives `Config` (timeouts, user agent, optional keys) and an H
 
 Registered names: `username`, `email`, `phone`, `domain`, `image`, `geolocation`, `social`, `darkweb`. Experimental set: `{social, darkweb}`.
 
-## 2. Candidate designs considered
+## 2. Design choice
 
-### Candidate A — Ports and adapters
+Ghost 1.0 uses a small typed kernel with constructor injection. One composition root builds `Config`, `Layout`, `Store`, collector registry, reporter, and doctor from an environ mapping. CLI and API are thin parsers that call application functions. Collectors share one protocol. SQLite is the only store.
 
-A domain kernel with explicit ports (`CaseStore`, `Collector`, `Clock`, `HttpClient`, `ReportSink`) and adapters for SQLite, aiohttp, Flask, and Click. Application services sit behind those ports.
-
-This isolates I/O well. It also adds a port type and adapter for every collaborator in a single-user local tool whose public surface is already a CLI and five HTTP routes. The extra layering does not change user-visible behavior and makes the five-PR rewrite larger than the product.
-
-### Candidate B — Small typed kernel with constructor injection (chosen)
-
-One composition root builds `Config`, `Layout`, `Store`, collector registry, reporter, and doctor from an environ mapping. CLI and API are thin parsers that call application functions. Collectors share one protocol. SQLite is the only store.
-
-This keeps the rewrite small, removes import-time `prepare_storage` and module-level `config` / `DB_PATH`, and still makes dependencies obvious. Tests construct a runtime with a temp home and fake collectors.
-
-Candidate B is the 1.0 design.
+This removes import-time `prepare_storage` and module-level `config` / `DB_PATH`. Tests construct a runtime with a temp home and fake collectors.
 
 ## 3. Package tree
 
-New implementation (rewrite PRs):
-
 ```text
-ghost1/
-  __init__.py              # version 1.0.0.dev during rewrite
-  __main__.py              # python -m ghost1  (dev entry; cutover adds python -m ghost)
+ghost/
+  __init__.py              # version 1.0.0
+  __main__.py              # python -m ghost
   runtime.py               # composition root: build_runtime(environ) -> Runtime
   domain.py                # shapes in §1
-  config.py                # parse environ + optional dotenv; no I/O side effects
+  config.py                # parse environ; no I/O side effects
   paths.py                 # resolve Layout, modes, legacy copy, case-id safety
   store.py                 # SQLite schema v2, migrations, CRUD, graph extract
   ingest.py                # local Sherlock / Maigret / Holehe parsers
@@ -162,27 +154,23 @@ ghost1/
   analyze.py               # heuristic + optional OpenAI
   report.py                # json / html / markdown / pdf + provenance
   doctor.py
-  cli.py
+  cli.py                   # ghost console script: ghost.cli:main
   api.py                   # Flask app factory
   backend/
-    server.py              # python -m ghost1.backend.server during rewrite
-templates/report.html      # existing shipped template, loaded by path
+    server.py              # python -m ghost.backend.server
+templates/report.html      # shipped template, loaded by path
 ```
-
-Cutover installs this tree as `ghost/` so public module paths stay `ghost.backend.server` and `ghost.ui` is not required. The console script becomes `ghost.cli:main`. Old `ghost/core`, `ghost/modules`, `ghost/ai`, `ghost/ui`, and `ghost/backend/db.py` are deleted in that same last PR.
-
-Until cutover, `ghost/` stays untouched and remains the default `python -m ghost`. `ghost1` is independently runnable.
 
 ## 4. Composition root and no globals
 
 `build_runtime(environ, *, cwd) -> Runtime`:
 
-1. Load dotenv without overriding `environ` (document the search path; prefer cwd `.env`, then do not invent extra files).
+1. Load cwd `.env` without overriding `environ`.
 2. Parse `Config` and resolve `Layout`. Unsupported `DATABASE_URL` raises a typed `ConfigError`.
 3. `prepare_storage(layout)` creates private directories and optionally copies a legacy database.
 4. Open `Store(layout.database_path)`.
 5. Build collector instances with `Config` and I/O ports.
-6. Return `Runtime(config, layout, store, collectors, reporter, doctor)`.
+6. Return `Runtime(config, layout, store, collectors, reporter, environ)`.
 
 Forbidden:
 
@@ -217,9 +205,9 @@ Interior functions take typed values. Collectors may still return free-form find
 - `get`, `list`, `graph`, `delete` match the behavioral spec.
 - Connections use WAL, foreign keys, busy timeout, and `0600` file mode.
 
-Existing v2 databases load as-is. A copied `ghost.db` plus WAL/SHM loads in another home. Correlations and report provenance stay off the stored case, matching current export/show.
+Existing v2 databases load as-is. A copied `ghost.db` plus WAL/SHM loads in another home. Correlations and report provenance stay off the stored case, matching export/show.
 
-Import validation requires `completed_at` to be present (value may be null). Missing key is a clean import error.
+Import validation requires `completed_at` to be present (value may be null). Missing key is a clean import error: `Invalid Ghost case file; missing: completed_at`.
 
 ## 7. Investigation pipeline
 
@@ -234,7 +222,7 @@ parse request
   -> InvestigationResult
 ```
 
-Default routing and experimental opt-in stay as specified. Unknown module names are ignored on the CLI (current behavior). The API accepts a JSON list of names.
+Default routing and experimental opt-in stay as specified. Unknown module names are ignored on the CLI. The API accepts a JSON list of names. A non-list `modules` value returns HTTP 400.
 
 `--no-ai` sets `use_ai=false` on the request. It does not mutate `Config`.
 
@@ -245,7 +233,7 @@ Each collector keeps its current data sources and finding keys. Shared rules:
 - timeout and concurrency come from `Config`
 - User-Agent comes from `Config`
 - optional API keys gate optional sources
-- network, DNS, WHOIS, and filesystem errors become finding-level errors or empty optional sections, matching current soft-fail behavior
+- network, DNS, WHOIS, and filesystem errors become finding-level errors or empty optional sections
 - tests inject a fake HTTP port; no live network in unit tests
 
 Sherlock remains an optional local binary invoked only by the username collector.
@@ -263,19 +251,19 @@ Sherlock remains an optional local binary invoked only by the username collector
 
 ## 10. API
 
-`create_app(runtime)` builds Flask. No module-level `app` that opens the database at import.
+`create_app(runtime)` builds Flask. Importing `ghost.api` does not open the database.
 
 Auth, CORS, rate limit, health, and the five routes match the behavioral spec. The running-investigation map and rate-limit buckets live on the app object, not on a module global.
 
-`python -m ghost.backend.server` (after cutover) calls `validate_runtime`, then `app.run(host, port, debug)`.
+`python -m ghost.backend.server` calls `validate_runtime`, then `app.run(host, port, debug)`.
 
 API investigations persist. CLI investigations do not.
 
 ## 11. Doctor
 
-Doctor receives `Runtime` (or config+layout+store) and live environ. Exposure gates read the live environ so unset `GHOST_HOST` stays distinct from the Flask default. JSON summary shape stays `{ok, error_count, warning_count, checks}`.
+Doctor receives `Runtime` and live environ. Exposure gates read the live environ so unset `GHOST_HOST` stays distinct from the Flask default. JSON summary shape stays `{ok, error_count, warning_count, checks}`.
 
-## 12. Security defaults that the design must keep
+## 12. Security defaults
 
 - Loopback Flask bind by default
 - No insecure secret default
@@ -290,11 +278,11 @@ Doctor receives `Runtime` (or config+layout+store) and live environ. Exposure ga
 - API `authorized_use is True`
 - No new collectors or sources
 
-## 13. What 1.0 deliberately does not add
+## 13. What 1.0 does not add
 
 - PostgreSQL adapter
 - Dashboard HTML
-- Persisting correlations / AI / report provenance into SQLite (current store does not)
+- Persisting correlations / AI / report provenance into SQLite
 - Plugin discovery
 - Background job queue beyond the current API thread
 - New OSINT modules
@@ -304,4 +292,4 @@ Doctor receives `Runtime` (or config+layout+store) and live environ. Exposure ga
 - Public CLI/API tests drive `python -m ghost` and HTTP, as the parity suite does.
 - Collector tests mock HTTP/DNS/subprocess.
 - Store tests use temp SQLite files, including a v1 fixture and a copied WAL database.
-- Existing tests that assert user-visible behavior stay expressible against the public CLI and API after cutover. Tests that import private helpers are rewritten to the new package or to the public surface.
+- Tests that import private helpers target the `ghost` package or the public surface.
