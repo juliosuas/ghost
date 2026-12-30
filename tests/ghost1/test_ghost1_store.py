@@ -157,6 +157,78 @@ def test_v1_database_migrates_scope_columns(tmp_path):
     assert SCHEMA_VERSION in versions
 
 
+def test_attach_ingest_appends_records_and_keeps_other_findings(tmp_path):
+    store = _store(tmp_path)
+    payload = _sample_payload()
+    payload["findings"]["ingest"] = {
+        "records": [
+            {
+                "source_format": "csv",
+                "platform": "Example",
+                "subject": "demo_user",
+                "status": "Claimed",
+                "url": "https://example.com/demo_user",
+                "fields": {"url_user": "https://example.com/demo_user"},
+                "tool": "sherlock",
+                "source_name": "first.csv",
+                "provenance": {
+                    "tool": "sherlock",
+                    "tool_version": None,
+                    "ingested_at": "2026-10-09T08:33:00+00:00",
+                    "source_sha256": "abc",
+                    "url": "https://example.com/demo_user",
+                },
+            }
+        ]
+    }
+    store.save_case(payload)
+    store.attach_ingest(
+        SAMPLE_CASE_ID,
+        payload["findings"]["ingest"]["records"]
+        + [
+            {
+                "source_format": "simple",
+                "platform": "Other",
+                "subject": "demo_user",
+                "status": "Claimed",
+                "url": "https://example.org/demo_user",
+                "fields": {"url_user": "https://example.org/demo_user"},
+                "tool": "maigret",
+                "source_name": "second.json",
+                "provenance": {
+                    "tool": "maigret",
+                    "tool_version": None,
+                    "ingested_at": "2026-10-09T08:34:00+00:00",
+                    "source_sha256": "def",
+                    "url": "https://example.org/demo_user",
+                },
+            }
+        ],
+        completed_at="2026-10-09T08:34:00+00:00",
+        mark_authorized=True,
+    )
+    loaded = store.get(SAMPLE_CASE_ID)
+    assert loaded is not None
+    assert loaded.summary == payload["summary"]
+    assert loaded.findings["username"]["found_count"] == 3
+    assert len(loaded.findings["ingest"]["records"]) == 2
+    assert loaded.authorized_use is True
+    assert loaded.completed_at == "2026-10-09T08:34:00+00:00"
+    graph = store.graph(SAMPLE_CASE_ID)
+    assert graph is not None
+    profile_values = {node.label for node in graph.nodes if node.type == "profile"}
+    assert profile_values == {"https://example.com/demo_user", "https://example.org/demo_user"}
+
+
+def test_attach_ingest_missing_case_raises(tmp_path):
+    store = _store(tmp_path)
+    try:
+        store.attach_ingest("missing", [], completed_at="2026-10-09T08:33:00+00:00")
+    except LookupError:
+        return
+    raise AssertionError("attach_ingest should fail for a missing case")
+
+
 def test_copied_v2_database_with_wal_loads_in_another_home(tmp_path):
     source_home = tmp_path / "source"
     runtime = build_runtime({"GHOST_HOME": str(source_home)})

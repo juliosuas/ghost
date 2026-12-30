@@ -194,6 +194,90 @@ class Store:
                 )
             self._store_entities_and_relationships(conn, case_id, payload, findings)
 
+    def attach_ingest(
+        self,
+        case_id: str,
+        records: list[Mapping[str, Any]],
+        *,
+        completed_at: str,
+        mark_authorized: bool = False,
+    ) -> None:
+        """Replace the ingest finding and ingest-tagged graph rows in one transaction.
+
+        Other findings, the case target, and the existing summary stay as they
+        were. A failed write rolls back with the surrounding connection.
+        """
+        ingest_findings = {"records": [dict(record) for record in records]}
+        with self._db() as conn:
+            row = conn.execute(
+                "SELECT id, target FROM investigations WHERE id = ?",
+                (case_id,),
+            ).fetchone()
+            if row is None:
+                raise LookupError(case_id)
+
+            if mark_authorized:
+                conn.execute(
+                    "UPDATE investigations SET completed_at = ?, authorized_use = 1 WHERE id = ?",
+                    (completed_at, case_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE investigations SET completed_at = ? WHERE id = ?",
+                    (completed_at, case_id),
+                )
+
+            conn.execute(
+                "DELETE FROM findings WHERE investigation_id = ? AND module_name = ?",
+                (case_id, "ingest"),
+            )
+            conn.execute(
+                "INSERT INTO findings (investigation_id, module_name, data) VALUES (?, ?, ?)",
+                (case_id, "ingest", json.dumps(ingest_findings, default=str)),
+            )
+            self._delete_ingest_entities(conn, case_id)
+            target_row = conn.execute(
+                """
+                SELECT id FROM entities
+                WHERE investigation_id = ? AND entity_type = ? AND value = ?
+                """,
+                (case_id, "target", row["target"]),
+            ).fetchone()
+            if target_row is None:
+                target_eid = conn.execute(
+                    """
+                    INSERT INTO entities
+                        (investigation_id, entity_type, value, platform, confidence, metadata)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (case_id, "target", row["target"], "", 1.0, "{}"),
+                ).lastrowid
+            else:
+                target_eid = target_row["id"]
+            self._insert_ingest_entities(conn, case_id, int(target_eid), ingest_findings)
+
+    def _delete_ingest_entities(self, conn: sqlite3.Connection, investigation_id: str) -> None:
+        rows = conn.execute(
+            "SELECT id, metadata FROM entities WHERE investigation_id = ?",
+            (investigation_id,),
+        ).fetchall()
+        ingest_ids: list[int] = []
+        for row in rows:
+            metadata = _json_load(row["metadata"], {})
+            if isinstance(metadata, dict) and "ingest_tool" in metadata:
+                ingest_ids.append(int(row["id"]))
+        if not ingest_ids:
+            return
+        placeholders = ",".join("?" * len(ingest_ids))
+        conn.execute(
+            f"DELETE FROM relationships WHERE source_entity_id IN ({placeholders}) OR target_entity_id IN ({placeholders})",
+            (*ingest_ids, *ingest_ids),
+        )
+        conn.execute(
+            f"DELETE FROM entities WHERE id IN ({placeholders})",
+            tuple(ingest_ids),
+        )
+
     def _store_entities_and_relationships(
         self,
         conn: sqlite3.Connection,
