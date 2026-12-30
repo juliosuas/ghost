@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import click
@@ -16,8 +17,9 @@ from rich.text import Text
 from rich import box
 
 from ghost.core.investigator import GhostInvestigator
-from ghost.core.config import config
+from ghost.core.config import config, ensure_storage
 from ghost.core.doctor import has_error, run_doctor_checks, summarize_doctor_checks
+from ghost.core.models import Case, CaseFileError
 from ghost.core.paths import is_safe_case_id
 from ghost.backend.db import (
     delete_investigation,
@@ -88,6 +90,7 @@ def cli(ctx, target, input_type, modules, output, fmt, no_ai, scope, authorized)
     # Create the SQLite schema on first use so `ghost list`, `ghost import`, etc.
     # work on a fresh install. `doctor` manages its own database check.
     if ctx.invoked_subcommand != "doctor":
+        ensure_storage()
         init_db()
     if ctx.invoked_subcommand is not None:
         return
@@ -276,27 +279,25 @@ def export_case(investigation_id, output):
 def import_case(case_file, replace):
     """Import a portable JSON case file into the local SQLite store."""
     try:
-        case_data = json.loads(case_file.read_text(encoding="utf-8"))
+        raw = case_file.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        raise click.ClickException(f"Invalid JSON case file: not UTF-8 text ({exc.reason})") from exc
+    try:
+        case_data = json.loads(raw)
     except json.JSONDecodeError as exc:
         raise click.ClickException(f"Invalid JSON case file: {exc}") from exc
 
-    required = {"id", "target", "input_type", "status", "started_at"}
-    missing = sorted(required - set(case_data))
-    if missing:
-        raise click.ClickException(f"Invalid Ghost case file; missing: {', '.join(missing)}")
+    try:
+        case = Case.from_mapping(case_data)
+    except CaseFileError as exc:
+        raise click.ClickException(f"Invalid Ghost case file; {exc}. Nothing was imported.") from exc
 
-    if not is_safe_case_id(case_data["id"]):
-        raise click.ClickException(
-            "Invalid Ghost case file; id must be a single file name "
-            "(no path separators, '.' or '..'). Nothing was imported."
-        )
-
-    existing = get_investigation(case_data["id"])
+    existing = get_investigation(case.id)
     if existing and not replace:
-        raise click.ClickException(f"Case {case_data['id']} already exists. Re-run with --replace to overwrite it.")
+        raise click.ClickException(f"Case {case.id} already exists. Re-run with --replace to overwrite it.")
 
     save_investigation(case_data)
-    console.print(f"[green]Imported case[/green] {case_data['id']} [dim]from[/dim] {case_file}")
+    console.print(f"[green]Imported case[/green] {case.id} [dim]from[/dim] {case_file}")
 
 
 @cli.command()
@@ -441,81 +442,69 @@ def run_investigation(
     authorized: bool = False,
 ):
     """Execute an investigation with progress display."""
-    original_openai_key = config.openai_api_key
-    if no_ai:
-        config.openai_api_key = ""
-    try:
-        investigator = GhostInvestigator()
+    run_config = replace(config, openai_api_key="") if no_ai else config
+    investigator = GhostInvestigator(config_override=run_config)
 
-        console.print()
-        console.print(
-            Panel(
-                f"[bold green]TARGET:[/bold green] {target}\n"
-                f"[bold green]TYPE:[/bold green] {input_type}\n"
-                f"[bold green]MODULES:[/bold green] {', '.join(modules) if modules else 'auto'}\n"
-                f"[bold green]AI:[/bold green] {'disabled' if no_ai else 'enabled when configured'}\n"
-                f"[bold green]SCOPE:[/bold green] {scope}\n"
-                f"[bold green]AUTHORIZED:[/bold green] {'yes' if authorized else 'not acknowledged'}",
-                title="[bold green]INVESTIGATION STARTING[/bold green]",
-                border_style="green",
-            )
+    console.print()
+    console.print(
+        Panel(
+            f"[bold green]TARGET:[/bold green] {target}\n"
+            f"[bold green]TYPE:[/bold green] {input_type}\n"
+            f"[bold green]MODULES:[/bold green] {', '.join(modules) if modules else 'auto'}\n"
+            f"[bold green]AI:[/bold green] {'disabled' if no_ai else 'enabled when configured'}\n"
+            f"[bold green]SCOPE:[/bold green] {scope}\n"
+            f"[bold green]AUTHORIZED:[/bold green] {'yes' if authorized else 'not acknowledged'}",
+            title="[bold green]INVESTIGATION STARTING[/bold green]",
+            border_style="green",
         )
-        console.print()
+    )
+    console.print()
 
-        # Progress tracking
-        module_tasks = {}
+    module_tasks = {}
 
-        with create_progress() as progress:
-            main_task = progress.add_task("Investigation", total=100, status="initializing...")
+    with create_progress() as progress:
+        main_task = progress.add_task("Investigation", total=100, status="initializing...")
 
-            def progress_callback(module, status, detail):
-                if module == "complete":
-                    progress.update(main_task, completed=100, status="Complete!")
-                    return
+        def progress_callback(module, status, detail):
+            if module == "complete":
+                progress.update(main_task, completed=100, status="Complete!")
+                return
 
-                if module not in module_tasks:
-                    module_tasks[module] = progress.add_task(f"  {module}", total=100, status=status)
+            if module not in module_tasks:
+                module_tasks[module] = progress.add_task(f"  {module}", total=100, status=status)
 
-                if status == "done":
-                    progress.update(module_tasks[module], completed=100, status=detail)
-                elif status == "error":
-                    progress.update(module_tasks[module], completed=100, status=f"[red]{detail}[/red]")
-                else:
-                    progress.update(module_tasks[module], completed=50, status=detail)
+            if status == "done":
+                progress.update(module_tasks[module], completed=100, status=detail)
+            elif status == "error":
+                progress.update(module_tasks[module], completed=100, status=f"[red]{detail}[/red]")
+            else:
+                progress.update(module_tasks[module], completed=50, status=detail)
 
-                # Update main progress
-                done_count = sum(1 for m in module_tasks.values() if progress.tasks[m].completed >= 100)
-                total_modules = max(len(module_tasks), 1)
-                progress.update(
-                    main_task,
-                    completed=int(done_count / total_modules * 90),
-                    status=f"{done_count}/{total_modules} modules",
-                )
-
-            investigator.set_progress_callback(progress_callback)
-
-            # Run the investigation
-            investigation = asyncio.run(
-                investigator.investigate_async(target, input_type, modules, scope=scope, authorized_use=authorized)
+            done_count = sum(1 for m in module_tasks.values() if progress.tasks[m].completed >= 100)
+            total_modules = max(len(module_tasks), 1)
+            progress.update(
+                main_task,
+                completed=int(done_count / total_modules * 90),
+                status=f"{done_count}/{total_modules} modules",
             )
 
-        console.print()
+        investigator.set_progress_callback(progress_callback)
 
-        # Display results
-        display_results(investigation)
-
-        # Generate report
-        report_path = investigator.generate_report(investigation, fmt, output)
-        console.print()
-        console.print(
-            Panel(
-                f"[bold green]Report saved to:[/bold green] {report_path}",
-                border_style="green",
-            )
+        investigation = asyncio.run(
+            investigator.investigate_async(target, input_type, modules, scope=scope, authorized_use=authorized)
         )
-    finally:
-        if no_ai:
-            config.openai_api_key = original_openai_key
+
+    console.print()
+    display_results(investigation)
+
+    report_path = investigator.generate_report(investigation, fmt, output)
+    console.print()
+    console.print(
+        Panel(
+            f"[bold green]Report saved to:[/bold green] {report_path}",
+            border_style="green",
+        )
+    )
 
 
 def display_results(investigation):

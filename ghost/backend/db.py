@@ -6,28 +6,38 @@ import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
 
-from ghost.core.config import config, DATA_DIR
+from ghost.core.config import config, current_layout, ensure_storage
 from ghost.core.paths import DIR_MODE, resolve_database_path as _resolve_database_path, restrict_db_file
 
 SCHEMA_VERSION = 2
+
+# Tests monkeypatch this. None means "resolve from config on first use".
+DB_PATH: Path | None = None
 
 
 def resolve_database_path(database_url: str) -> Path:
     """Resolve Ghost's configured SQLite database URL to a filesystem path.
 
-    Ghost v2 uses SQLite as the durable default because it is robust enough for
-    local investigations, easy to back up, and avoids the old JSON-file storage
-    limitation raised in early feedback. Other database engines are explicit
-    roadmap items instead of silently falling back to an unexpected path.
+    Ghost uses SQLite as the durable default. Other database engines fail
+    instead of silently falling back to an unexpected path.
     """
-    return _resolve_database_path(database_url, data_dir=DATA_DIR)
+    ensure_storage()
+    url = database_url or config.database_url
+    if not url:
+        return current_layout().database_path
+    return _resolve_database_path(url, data_dir=current_layout().data_dir)
 
 
-DB_PATH = resolve_database_path(config.database_url)
+def current_db_path() -> Path:
+    """Return the process database path, resolving it on first use."""
+    global DB_PATH
+    if DB_PATH is None:
+        DB_PATH = resolve_database_path(config.database_url)
+    return DB_PATH
 
 
 def get_connection(database_path: Path | None = None) -> sqlite3.Connection:
-    path = database_path or DB_PATH
+    path = database_path or current_db_path()
     if str(path) != ":memory:":
         parent_existed = path.parent.exists()
         path.parent.mkdir(parents=True, exist_ok=True)

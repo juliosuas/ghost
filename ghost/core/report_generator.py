@@ -8,8 +8,17 @@ from urllib.parse import urlsplit
 
 from jinja2 import Environment, FileSystemLoader
 
-from ghost.core.config import BASE_DIR, INVESTIGATIONS_DIR
+from ghost.core.config import BASE_DIR, current_layout
 from ghost.core.paths import is_safe_case_id
+
+# Tests may replace this. None means "use the prepared investigations directory".
+INVESTIGATIONS_DIR = None
+
+
+def _investigations_dir():
+    if INVESTIGATIONS_DIR is not None:
+        return INVESTIGATIONS_DIR
+    return current_layout().investigations_dir
 
 
 def _template_dir() -> Path:
@@ -81,7 +90,7 @@ class ReportGenerator:
                 raise ValueError(
                     f"Case id {inv['id']!r} is not a safe directory name; pass output_path to write the report."
                 )
-            inv_dir = INVESTIGATIONS_DIR / inv["id"]
+            inv_dir = _investigations_dir() / inv["id"]
             inv_dir.mkdir(parents=True, exist_ok=True)
             if format == "json":
                 ext = "json"

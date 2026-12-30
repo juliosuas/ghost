@@ -7,7 +7,7 @@ import os
 import shutil
 from dataclasses import dataclass
 
-from ghost.backend.db import DB_PATH, get_connection, init_db, resolve_database_path
+from ghost.backend.db import current_db_path, get_connection, init_db, resolve_database_path
 from ghost.core.config import Config, config, is_insecure_secret_key
 from ghost.core.paths import data_path_doctor_detail, legacy_reports_warning, relative_ghost_home_warning
 
@@ -72,7 +72,7 @@ def _host_check() -> DoctorCheck:
         return DoctorCheck(
             "GHOST_HOST",
             True,
-            "unset (CLI-only OK; set 127.0.0.1 or localhost before starting Flask; the code default is still 0.0.0.0)",
+            "unset (CLI-only OK; set 127.0.0.1 or localhost before starting Flask; the code default is 127.0.0.1)",
             "error",
         )
     host = str(raw).strip().strip("[]").lower()
@@ -92,7 +92,7 @@ def _api_token_check() -> DoctorCheck:
         return DoctorCheck(
             "GHOST_API_TOKEN",
             False,
-            "empty; required for API readiness (Flask token auth is not wired yet)",
+            "empty; required for API readiness (send Authorization: Bearer or X-Ghost-Token)",
             "error",
         )
     return DoctorCheck("GHOST_API_TOKEN", True, "set", "error")
@@ -110,7 +110,7 @@ def run_doctor_checks(config_override: Config | None = None) -> list[DoctorCheck
     checks: list[DoctorCheck] = []
 
     try:
-        database_path = resolve_database_path(cfg.database_url) if config_override else DB_PATH
+        database_path = resolve_database_path(cfg.database_url) if config_override else current_db_path()
         init_db(database_path)
         with get_connection(database_path) as conn:
             conn.execute("SELECT 1").fetchone()

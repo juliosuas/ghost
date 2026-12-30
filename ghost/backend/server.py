@@ -10,7 +10,7 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-from ghost.core.config import config, validate_flask_runtime
+from ghost.core.config import config, ensure_storage, validate_flask_runtime
 from ghost.core.investigator import GhostInvestigator, Investigation
 from ghost.backend.db import (
     get_graph_data,
@@ -37,7 +37,8 @@ _cors_origins = list(
 )
 CORS(app, origins=_cors_origins, supports_credentials=False)
 
-# Initialise database on startup
+# Initialise storage and schema when the API module loads.
+ensure_storage()
 init_db()
 
 # In-memory tracking of running investigations
