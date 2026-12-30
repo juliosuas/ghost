@@ -27,6 +27,7 @@ def test_importing_ghost1_modules_does_not_prepare_storage(tmp_path, monkeypatch
     home = tmp_path / "should-not-exist"
     monkeypatch.setenv("GHOST_HOME", str(home))
     import ghost1
+    import ghost1.cli
     import ghost1.config
     import ghost1.paths
     import ghost1.runtime
@@ -34,6 +35,7 @@ def test_importing_ghost1_modules_does_not_prepare_storage(tmp_path, monkeypatch
 
     assert ghost1.__version__ == "1.0.0.dev0"
     assert not home.exists()
+    assert ghost1.cli is not None
     assert ghost1.config is not None
     assert ghost1.paths is not None
     assert ghost1.runtime is not None
