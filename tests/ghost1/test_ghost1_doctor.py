@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ghost1.doctor import has_error, run_doctor_checks, summarize_doctor_checks
-from ghost1.runtime import build_runtime
+from ghost.doctor import has_error, run_doctor_checks, summarize_doctor_checks
+from ghost.runtime import build_runtime
 
 SECURE = {
     "GHOST_SECRET_KEY": "unit-test-secret-not-a-default",

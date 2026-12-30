@@ -16,7 +16,7 @@ SAMPLE_CASE_ID = "a1b2c3d4-e5f6-4789-8abc-def012345678"
 OFFLINE_HOOKS = REPO_ROOT / "tests" / "parity" / "offline"
 
 
-def run_ghost1(
+def run_ghost(
     args: list[str],
     *,
     home: Path,
@@ -41,7 +41,7 @@ def run_ghost1(
             else:
                 env[key] = value
     return subprocess.run(
-        [sys.executable, "-m", "ghost1", *args],
+        [sys.executable, "-m", "ghost", *args],
         cwd=str(cwd or REPO_ROOT),
         env=env,
         input=stdin,

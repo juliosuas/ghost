@@ -8,23 +8,23 @@ from dataclasses import replace
 
 from PIL import Image
 
-from ghost1.collectors import (
+from ghost.collectors import (
     COLLECTOR_NAMES,
     EXPERIMENTAL_COLLECTORS,
     build_registry,
     experimental_collectors,
     list_collectors,
 )
-from ghost1.collectors.darkweb import DarkwebCollector
-from ghost1.collectors.domain import COMMON_SUBDOMAIN_LABELS, DomainCollector
-from ghost1.collectors.email import EmailCollector
-from ghost1.collectors.geolocation import GeolocationCollector
-from ghost1.collectors.image import ImageCollector
-from ghost1.collectors.phone import PhoneCollector
-from ghost1.collectors.protocol import HttpResponse
-from ghost1.collectors.social import SocialCollector
-from ghost1.collectors.username import USERNAME_PLATFORMS, UsernameCollector
-from ghost1.config import parse_config
+from ghost.collectors.darkweb import DarkwebCollector
+from ghost.collectors.domain import COMMON_SUBDOMAIN_LABELS, DomainCollector
+from ghost.collectors.email import EmailCollector
+from ghost.collectors.geolocation import GeolocationCollector
+from ghost.collectors.image import ImageCollector
+from ghost.collectors.phone import PhoneCollector
+from ghost.collectors.protocol import HttpResponse
+from ghost.collectors.social import SocialCollector
+from ghost.collectors.username import USERNAME_PLATFORMS, UsernameCollector
+from ghost.config import parse_config
 from tests.ghost1.collector_fakes import (
     FakeDns,
     FakeFilesystem,

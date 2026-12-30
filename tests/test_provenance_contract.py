@@ -1,7 +1,7 @@
-"""Contract freeze for ReportGenerator._build_provenance keys.
+"""Contract freeze for report provenance keys.
 
 Fails CI if a key is removed or silently added. Does not call HTTP, OpenAI,
-or live OSINT modules. Does not change report_generator.py.
+or live OSINT modules.
 """
 
 from __future__ import annotations
@@ -11,13 +11,14 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from ghost.core.report_generator import ReportGenerator
+from ghost.domain import REPORT_PROVENANCE_KEYS
+from ghost.paths import prepare_storage
+from ghost.report import Reporter, build_provenance
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_CASE = REPO_ROOT / "examples" / "sample-username-case.json"
 EXPECTED_SNIPPET = REPO_ROOT / "examples" / "expected-report-snippet.md"
 
-# Exact keys emitted by ReportGenerator._build_provenance today.
 PROVENANCE_CONTRACT_KEYS = frozenset(
     {
         "generated_at",
@@ -40,10 +41,15 @@ def _sample_case() -> dict:
     return json.loads(SAMPLE_CASE.read_text(encoding="utf-8"))
 
 
+def _reporter(tmp_path) -> Reporter:
+    layout = prepare_storage({"GHOST_HOME": str(tmp_path / "home")})
+    return Reporter(layout)
+
+
 def _generate_provenance(tmp_path) -> tuple[dict, dict]:
     case = _sample_case()
     output = tmp_path / "provenance-contract.json"
-    ReportGenerator().generate(case, "json", str(output))
+    _reporter(tmp_path).generate(case, "json", output)
     report = json.loads(output.read_text(encoding="utf-8"))
     return case, report
 
@@ -53,6 +59,7 @@ class TestProvenanceContract:
         _case, report = _generate_provenance(tmp_path)
         provenance = report["provenance"]
         assert set(provenance) == PROVENANCE_CONTRACT_KEYS
+        assert set(REPORT_PROVENANCE_KEYS) == PROVENANCE_CONTRACT_KEYS
 
     def test_sample_case_self_audit_values(self, tmp_path):
         case, report = _generate_provenance(tmp_path)
@@ -79,8 +86,6 @@ class TestProvenanceContract:
 
     def test_missing_contract_key_would_fail(self):
         """Guard the freeze itself: the production helper must still emit every key."""
-        from ghost.core.report_generator import ReportGenerator as RG
-
         inv = {
             "id": "00000000-0000-0000-0000-000000000000",
             "target": "demo_user",
@@ -90,7 +95,7 @@ class TestProvenanceContract:
             "findings": {},
             "errors": [],
         }
-        provenance = RG()._build_provenance(inv)
+        provenance = build_provenance(inv)
         assert set(provenance) == PROVENANCE_CONTRACT_KEYS
 
     def test_expected_snippet_keys_are_a_subset_of_the_contract(self):

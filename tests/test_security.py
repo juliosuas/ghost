@@ -4,48 +4,51 @@ from pathlib import Path
 
 import pytest
 
-from ghost.core.config import (
+from ghost.api import create_app
+from ghost.config import (
     INSECURE_SECRET_DEFAULTS,
-    Config,
     is_insecure_secret_key,
+    parse_config,
     validate_api_token,
     validate_flask_runtime,
     validate_secret_key,
 )
-from ghost.core.doctor import has_error, run_doctor_checks
-from ghost.core.investigator import Investigation
-from ghost.backend.db import save_investigation
-from ghost.backend import server as server_mod
+from ghost.doctor import has_error, run_doctor_checks
+from ghost.runtime import build_runtime
+from tests.support import case_payload
 
 _TEST_API_TOKEN = "test-api-token-not-for-production"
+_TEST_SECRET = "test-secret-not-a-default"
 
 
-@pytest.fixture(autouse=True)
-def _setup_test_db(tmp_path, monkeypatch):
-    test_db = tmp_path / "test_ghost.db"
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", test_db)
-    from ghost.backend.db import init_db
-
-    init_db()
-    server_mod.reset_rate_limiter()
+def _runtime(tmp_path, **extra):
+    environ = {
+        "GHOST_HOME": str(tmp_path / "home"),
+        "GHOST_SECRET_KEY": _TEST_SECRET,
+        "GHOST_API_TOKEN": _TEST_API_TOKEN,
+        "GHOST_DEBUG": "false",
+        "GHOST_HOST": "127.0.0.1",
+        "GHOST_PORT": "5000",
+    }
+    environ.update(extra)
+    return build_runtime(environ, cwd=tmp_path)
 
 
 @pytest.fixture
-def api_client(monkeypatch):
-    monkeypatch.setattr("ghost.core.config.config.api_token", _TEST_API_TOKEN)
-    monkeypatch.setattr(server_mod.config, "api_token", _TEST_API_TOKEN)
-    return server_mod.app.test_client()
+def api_client(tmp_path):
+    runtime = _runtime(tmp_path)
+    client = create_app(runtime).test_client()
+    client.ghost_runtime = runtime  # type: ignore[attr-defined]
+    return client
 
 
 class TestHostAndSecretDefaults:
-    def test_host_defaults_to_loopback(self, monkeypatch):
-        monkeypatch.delenv("GHOST_HOST", raising=False)
-        cfg = Config()
+    def test_host_defaults_to_loopback(self):
+        cfg = parse_config({})
         assert cfg.host == "127.0.0.1"
 
-    def test_secret_key_does_not_soft_default_to_dev_key(self, monkeypatch):
-        monkeypatch.delenv("GHOST_SECRET_KEY", raising=False)
-        cfg = Config()
+    def test_secret_key_does_not_soft_default_to_dev_key(self):
+        cfg = parse_config({})
         assert cfg.secret_key == ""
         assert cfg.secret_key != "ghost-dev-key"
 
@@ -69,26 +72,23 @@ class TestHostAndSecretDefaults:
         validate_secret_key("", debug=True)
 
     def test_flask_runtime_requires_api_token(self):
-        cfg = Config()
-        cfg.debug = True
-        cfg.secret_key = ""
-        cfg.api_token = ""
+        cfg = parse_config({"GHOST_DEBUG": "true", "GHOST_SECRET_KEY": "", "GHOST_API_TOKEN": ""})
         with pytest.raises(ValueError, match="GHOST_API_TOKEN"):
             validate_flask_runtime(cfg)
 
     def test_flask_runtime_rejects_insecure_secret_when_not_debug(self):
-        cfg = Config()
-        cfg.debug = False
-        cfg.secret_key = "ghost-dev-key"
-        cfg.api_token = "ok-token"
+        cfg = parse_config({"GHOST_DEBUG": "false", "GHOST_SECRET_KEY": "ghost-dev-key", "GHOST_API_TOKEN": "ok-token"})
         with pytest.raises(ValueError, match="GHOST_SECRET_KEY"):
             validate_flask_runtime(cfg)
 
     def test_flask_runtime_accepts_non_debug_with_real_secrets(self):
-        cfg = Config()
-        cfg.debug = False
-        cfg.secret_key = "not-a-placeholder-secret"
-        cfg.api_token = "ok-token"
+        cfg = parse_config(
+            {
+                "GHOST_DEBUG": "false",
+                "GHOST_SECRET_KEY": "not-a-placeholder-secret",
+                "GHOST_API_TOKEN": "ok-token",
+            }
+        )
         validate_flask_runtime(cfg)
         validate_api_token("ok-token")
 
@@ -99,16 +99,15 @@ class TestApiTokenAndCors:
         assert response.status_code == 200
         assert response.get_json()["status"] == "ok"
 
-    def test_list_investigations_unauthorized_without_token(self, api_client, monkeypatch):
-        monkeypatch.setattr(server_mod.config, "api_token", _TEST_API_TOKEN)
+    def test_list_investigations_unauthorized_without_token(self, api_client):
         response = api_client.get("/api/investigations")
         assert response.status_code == 401
         assert response.get_json()["error"] == "unauthorized"
 
     def test_get_investigation_unauthorized_without_token(self, api_client):
-        inv = Investigation("johndoe", "username")
-        save_investigation(inv.to_dict())
-        response = api_client.get(f"/api/investigation/{inv.id}")
+        payload = case_payload(id="user-case", target="johndoe")
+        api_client.ghost_runtime.store.save_case(payload)
+        response = api_client.get("/api/investigation/user-case")
         assert response.status_code == 401
 
     def test_investigate_unauthorized_without_token(self, api_client):
@@ -158,23 +157,28 @@ class TestApiTokenAndCors:
         assert response.status_code == 200
 
     def test_investigation_pii_requires_token(self, api_client):
-        inv = Investigation("secret-target", "email", scope="self-audit", authorized_use=True)
-        save_investigation(inv.to_dict())
+        payload = case_payload(
+            id="secret-case",
+            target="secret-target",
+            input_type="email",
+            scope="self-audit",
+            authorized_use=True,
+        )
+        api_client.ghost_runtime.store.save_case(payload)
 
-        denied = api_client.get(f"/api/investigation/{inv.id}")
+        denied = api_client.get("/api/investigation/secret-case")
         assert denied.status_code == 401
 
         allowed = api_client.get(
-            f"/api/investigation/{inv.id}",
+            "/api/investigation/secret-case",
             headers={"X-Ghost-Token": _TEST_API_TOKEN},
         )
         assert allowed.status_code == 200
         assert allowed.get_json()["target"] == "secret-target"
 
     def test_graph_requires_token(self, api_client):
-        inv = Investigation("graphtarget", "username")
-        save_investigation(inv.to_dict())
-        denied = api_client.get(f"/api/investigation/{inv.id}/graph")
+        api_client.ghost_runtime.store.save_case(case_payload(id="graph-case", target="graphtarget"))
+        denied = api_client.get("/api/investigation/graph-case/graph")
         assert denied.status_code == 401
 
     def test_cors_is_not_wildcard(self, api_client):
@@ -199,9 +203,9 @@ class TestApiTokenAndCors:
         )
         assert response.headers.get("Access-Control-Allow-Origin") == "http://127.0.0.1:5000"
 
-    def test_missing_api_token_config_fails_closed(self, monkeypatch):
-        monkeypatch.setattr(server_mod.config, "api_token", "")
-        client = server_mod.app.test_client()
+    def test_missing_api_token_config_fails_closed(self, tmp_path):
+        runtime = _runtime(tmp_path, GHOST_API_TOKEN="")
+        client = create_app(runtime).test_client()
         response = client.get(
             "/api/investigations",
             headers={"X-Ghost-Token": "anything"},
@@ -210,12 +214,9 @@ class TestApiTokenAndCors:
 
 
 class TestApiRateLimit:
-    def test_rate_limit_config_is_enforced(self, monkeypatch):
-        monkeypatch.setattr(server_mod.config, "api_token", _TEST_API_TOKEN)
-        monkeypatch.setattr(server_mod.config, "rate_limit_requests", 1)
-        monkeypatch.setattr(server_mod.config, "rate_limit_period", 60)
-        server_mod.reset_rate_limiter()
-        client = server_mod.app.test_client()
+    def test_rate_limit_config_is_enforced(self, tmp_path):
+        runtime = _runtime(tmp_path, RATE_LIMIT_REQUESTS="1", RATE_LIMIT_PERIOD="60")
+        client = create_app(runtime).test_client()
         headers = {"X-Ghost-Token": _TEST_API_TOKEN}
 
         first = client.get("/api/investigations", headers=headers)
@@ -225,11 +226,9 @@ class TestApiRateLimit:
         assert second.status_code == 429
         assert second.get_json()["error"] == "rate limit exceeded"
 
-    def test_health_is_not_rate_limited(self, monkeypatch):
-        monkeypatch.setattr(server_mod.config, "rate_limit_requests", 1)
-        monkeypatch.setattr(server_mod.config, "rate_limit_period", 60)
-        server_mod.reset_rate_limiter()
-        client = server_mod.app.test_client()
+    def test_health_is_not_rate_limited(self, tmp_path):
+        runtime = _runtime(tmp_path, RATE_LIMIT_REQUESTS="1", RATE_LIMIT_PERIOD="60")
+        client = create_app(runtime).test_client()
 
         assert client.get("/api/health").status_code == 200
         assert client.get("/api/health").status_code == 200
@@ -240,55 +239,60 @@ class TestSharedInsecureSecretBlacklist:
         "secret",
         sorted(INSECURE_SECRET_DEFAULTS) + ["GHOST-DEV-KEY", "ChangeMe", "SECRET", "", "   "],
     )
-    def test_doctor_and_runtime_agree_on_insecure_values(self, monkeypatch, secret):
+    def test_doctor_and_runtime_agree_on_insecure_values(self, monkeypatch, tmp_path, secret):
         assert is_insecure_secret_key(secret) is True
 
-        cfg = Config()
-        cfg.debug = False
-        cfg.secret_key = secret
-        cfg.api_token = "ok-token"
+        cfg = parse_config({"GHOST_DEBUG": "false", "GHOST_SECRET_KEY": secret, "GHOST_API_TOKEN": "ok-token"})
         with pytest.raises(ValueError, match="GHOST_SECRET_KEY"):
             validate_flask_runtime(cfg)
 
-        monkeypatch.setenv("GHOST_SECRET_KEY", secret)
-        monkeypatch.setenv("GHOST_API_TOKEN", "unit-test-api-token")
-        monkeypatch.delenv("GHOST_HOST", raising=False)
-        checks = run_doctor_checks()
+        environ = {
+            "GHOST_HOME": str(tmp_path / "home"),
+            "GHOST_SECRET_KEY": secret,
+            "GHOST_API_TOKEN": "unit-test-api-token",
+        }
+        runtime = build_runtime(environ, cwd=tmp_path)
+        checks = run_doctor_checks(runtime, environ)
         found = next(item for item in checks if item.name == "GHOST_SECRET_KEY")
         assert found.ok is False
         assert found.severity == "error"
         assert has_error(checks) is True
 
-    def test_short_key_warns_in_doctor_but_runtime_starts(self, monkeypatch):
+    def test_short_key_warns_in_doctor_but_runtime_starts(self, monkeypatch, tmp_path):
         short = "short-key-12345"
         assert len(short) < 16
         assert is_insecure_secret_key(short) is False
 
-        cfg = Config()
-        cfg.debug = False
-        cfg.secret_key = short
-        cfg.api_token = "ok-token"
+        cfg = parse_config({"GHOST_DEBUG": "false", "GHOST_SECRET_KEY": short, "GHOST_API_TOKEN": "ok-token"})
         validate_flask_runtime(cfg)
 
-        monkeypatch.setattr(server_mod.config, "debug", False)
-        monkeypatch.setattr(server_mod.config, "secret_key", short)
-        monkeypatch.setattr(server_mod.config, "api_token", "ok-token")
-        monkeypatch.setattr(server_mod.config, "host", "127.0.0.1")
-        monkeypatch.setattr(server_mod.config, "port", 5000)
+        monkeypatch.setenv("GHOST_HOME", str(tmp_path / "home"))
+        monkeypatch.setenv("GHOST_SECRET_KEY", short)
+        monkeypatch.setenv("GHOST_API_TOKEN", "ok-token")
+        monkeypatch.setenv("GHOST_HOST", "127.0.0.1")
+        monkeypatch.setenv("GHOST_PORT", "5000")
+        monkeypatch.setenv("GHOST_DEBUG", "false")
         started: dict = {}
 
-        def _run(**kwargs):
+        def _run(self, **kwargs):
             started.update(kwargs)
+            started["secret_key"] = self.secret_key
 
-        monkeypatch.setattr(server_mod.app, "run", _run)
-        server_mod.main()
+        monkeypatch.setattr("flask.Flask.run", _run)
+        from ghost.backend.server import main
+
+        main()
         assert started["host"] == "127.0.0.1"
-        assert server_mod.app.secret_key == short
+        assert started["secret_key"] == short
 
-        monkeypatch.setenv("GHOST_SECRET_KEY", short)
-        monkeypatch.setenv("GHOST_API_TOKEN", "unit-test-api-token")
-        monkeypatch.setenv("GHOST_HOST", "127.0.0.1")
-        checks = run_doctor_checks()
+        environ = {
+            "GHOST_HOME": str(tmp_path / "doctor-home"),
+            "GHOST_SECRET_KEY": short,
+            "GHOST_API_TOKEN": "unit-test-api-token",
+            "GHOST_HOST": "127.0.0.1",
+        }
+        runtime = build_runtime(environ, cwd=tmp_path)
+        checks = run_doctor_checks(runtime, environ)
         found = next(item for item in checks if item.name == "GHOST_SECRET_KEY")
         assert found.ok is False
         assert found.severity == "warn"
@@ -324,7 +328,7 @@ class TestEnvAndComposeDefaults:
         root = Path(__file__).resolve().parents[1]
         compose = (root / "docker-compose.yml").read_text(encoding="utf-8")
         dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
-        # feat/ghost-home writes under GHOST_HOME=/app/ghost, not the package tree.
+        # Data lives under GHOST_HOME=/app/ghost, not the package tree.
         assert "ENV GHOST_HOME=/app/ghost" in dockerfile
         assert 'GHOST_HOME: "/app/ghost"' in compose
         assert "ghost_data:/app/ghost/data" in compose

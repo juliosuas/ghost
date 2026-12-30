@@ -9,37 +9,37 @@ from pathlib import Path
 
 import pytest
 
-from ghost1.config import ConfigError, parse_config
-from ghost1.domain import detect_input_type, is_safe_case_id
-from ghost1.paths import (
+from ghost.config import ConfigError, parse_config
+from ghost.domain import detect_input_type, is_safe_case_id
+from ghost.paths import (
     migrate_legacy_database,
     mode_bits,
     prepare_storage,
     resolve_layout,
 )
-from ghost1.runtime import build_runtime
+from ghost.runtime import build_runtime
 
 
 UNSAFE_IDS = ["../../escaped", "..", ".", "", "a/b", "a\\b", "/abs", "a\x00b"]
 
 
-def test_importing_ghost1_modules_does_not_prepare_storage(tmp_path, monkeypatch):
+def test_importing_ghost_modules_does_not_prepare_storage(tmp_path, monkeypatch):
     home = tmp_path / "should-not-exist"
     monkeypatch.setenv("GHOST_HOME", str(home))
-    import ghost1
-    import ghost1.cli
-    import ghost1.config
-    import ghost1.paths
-    import ghost1.runtime
-    import ghost1.store
+    import ghost
+    import ghost.cli
+    import ghost.config
+    import ghost.paths
+    import ghost.runtime
+    import ghost.store
 
-    assert ghost1.__version__ == "1.0.0.dev0"
+    assert ghost.__version__ == "1.0.0"
     assert not home.exists()
-    assert ghost1.cli is not None
-    assert ghost1.config is not None
-    assert ghost1.paths is not None
-    assert ghost1.runtime is not None
-    assert ghost1.store is not None
+    assert ghost.cli is not None
+    assert ghost.config is not None
+    assert ghost.paths is not None
+    assert ghost.runtime is not None
+    assert ghost.store is not None
 
 
 def test_safe_and_unsafe_case_ids():
@@ -75,7 +75,7 @@ def test_parse_config_rejects_non_integer_port():
 
 
 def test_path_precedence(tmp_path, monkeypatch):
-    monkeypatch.setattr("ghost1.paths.user_data_dir", lambda app: str(tmp_path / "xdg"))
+    monkeypatch.setattr("ghost.paths.user_data_dir", lambda app: str(tmp_path / "xdg"))
     platform = resolve_layout({})
     assert platform.source == "platformdirs"
     assert platform.database_path == tmp_path / "xdg" / "data" / "ghost.db"

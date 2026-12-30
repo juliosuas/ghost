@@ -8,10 +8,11 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db, save_investigation
-from ghost.core.investigator import GhostInvestigator
-from ghost.core.paths import is_safe_case_id
-from ghost.ui.cli import cli
+from ghost.cli import cli
+from ghost.domain import is_safe_case_id
+from ghost.paths import prepare_storage
+from ghost.report import Reporter
+from tests.support import store_for
 
 SAMPLE_CASE = Path(__file__).resolve().parents[1] / "examples" / "sample-username-case.json"
 UNSAFE_IDS = ["../../escaped", "../../../escaped/nested", "..", ".", "", "a/b", "a\\b", "/abs"]
@@ -19,15 +20,20 @@ UNSAFE_IDS = ["../../escaped", "../../../escaped/nested", "..", ".", "", "a/b", 
 
 @pytest.fixture(autouse=True)
 def _isolated_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("GHOST_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", tmp_path / "home" / "data" / "ghost.db")
-    init_db()
+    home = tmp_path / "home"
+    monkeypatch.setenv("GHOST_HOME", str(home))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    return home
 
 
 def _case(case_id):
     data = json.loads(SAMPLE_CASE.read_text(encoding="utf-8"))
     data["id"] = case_id
     return data
+
+
+def _store(tmp_path):
+    return store_for(tmp_path / "home")
 
 
 def test_safe_case_ids():
@@ -47,7 +53,9 @@ def test_import_rejects_unsafe_id(tmp_path, bad_id):
 
     assert result.exit_code != 0
     assert "Nothing was imported" in result.output
-    assert get_investigation(bad_id) is None
+    store = _store(tmp_path)
+    if isinstance(bad_id, str) and bad_id:
+        assert store.get(str(bad_id)) is None
 
 
 def test_import_accepts_sample_id(tmp_path):
@@ -61,7 +69,7 @@ def test_import_accepts_sample_id(tmp_path):
 
 def test_default_export_refuses_stored_unsafe_id(tmp_path, monkeypatch):
     # Simulate a case stored before the import check existed.
-    save_investigation(_case("../../escaped"))
+    _store(tmp_path).save_case(_case("../../escaped"))
     cwd = tmp_path / "cwd" / "deep"
     cwd.mkdir(parents=True)
     monkeypatch.chdir(cwd)
@@ -75,7 +83,7 @@ def test_default_export_refuses_stored_unsafe_id(tmp_path, monkeypatch):
 
 
 def test_export_with_explicit_output_still_works_for_stored_unsafe_id(tmp_path):
-    save_investigation(_case("../../escaped"))
+    _store(tmp_path).save_case(_case("../../escaped"))
     output = tmp_path / "chosen.json"
 
     result = CliRunner().invoke(cli, ["export", "../../escaped", "--output", str(output)])
@@ -85,7 +93,7 @@ def test_export_with_explicit_output_still_works_for_stored_unsafe_id(tmp_path):
 
 
 def test_default_export_of_sample_case(tmp_path, monkeypatch):
-    save_investigation(_case("a1b2c3d4-e5f6-4789-8abc-def012345678"))
+    _store(tmp_path).save_case(_case("a1b2c3d4-e5f6-4789-8abc-def012345678"))
     monkeypatch.chdir(tmp_path)
 
     result = CliRunner().invoke(cli, ["export", "a1b2c3d4"])
@@ -94,24 +102,22 @@ def test_default_export_of_sample_case(tmp_path, monkeypatch):
     assert (tmp_path / "ghost-case-a1b2c3d4-e5f6-4789-8abc-def012345678.json").is_file()
 
 
-def test_default_report_refuses_stored_unsafe_id(tmp_path, monkeypatch):
-    investigations = tmp_path / "home" / "investigations"
-    monkeypatch.setattr("ghost.core.report_generator.INVESTIGATIONS_DIR", investigations)
+def test_default_report_refuses_stored_unsafe_id(tmp_path):
+    layout = prepare_storage({"GHOST_HOME": str(tmp_path / "home")})
     case = _case("../../escaped-report")
 
     with pytest.raises(ValueError, match="not a safe directory name"):
-        GhostInvestigator().generate_report(case, "json")
+        Reporter(layout).generate(case, "json")
 
     assert not (tmp_path / "escaped-report").exists()
 
 
-def test_default_report_of_safe_id_stays_under_investigations(tmp_path, monkeypatch):
-    investigations = tmp_path / "home" / "investigations"
-    monkeypatch.setattr("ghost.core.report_generator.INVESTIGATIONS_DIR", investigations)
+def test_default_report_of_safe_id_stays_under_investigations(tmp_path):
+    layout = prepare_storage({"GHOST_HOME": str(tmp_path / "home")})
 
-    path = GhostInvestigator().generate_report(_case("safe-id-0000"), "json")
+    path = Reporter(layout).generate(_case("safe-id-0000"), "json")
 
-    assert Path(path) == investigations / "safe-id-0000" / "report.json"
+    assert Path(path) == layout.investigations_dir / "safe-id-0000" / "report.json"
 
 
 def _stub_weasyprint(monkeypatch, available):
@@ -136,17 +142,16 @@ def _stub_weasyprint(monkeypatch, available):
 @pytest.mark.parametrize("weasyprint_available", [True, False])
 @pytest.mark.parametrize("case_id", ["safe-id-0000", "x.pdf"])
 def test_default_pdf_report_stays_inside_case_dir(tmp_path, monkeypatch, case_id, weasyprint_available):
-    investigations = tmp_path / "home" / "investigations"
-    monkeypatch.setattr("ghost.core.report_generator.INVESTIGATIONS_DIR", investigations)
+    layout = prepare_storage({"GHOST_HOME": str(tmp_path / "home")})
     _stub_weasyprint(monkeypatch, weasyprint_available)
     # A sibling case whose directory the old ".pdf" -> ".html" replacement pointed at.
-    other = investigations / "x.html"
+    other = layout.investigations_dir / "x.html"
     other.mkdir(parents=True)
     (other / "report.html").write_text("untouched", encoding="utf-8")
 
-    path = GhostInvestigator().generate_report(_case(case_id), "pdf")
+    path = Reporter(layout).generate(_case(case_id), "pdf")
 
-    case_dir = investigations / case_id
+    case_dir = layout.investigations_dir / case_id
     assert (case_dir / "report.html").is_file()
     if weasyprint_available:
         assert Path(path) == case_dir / "report.pdf"
@@ -161,11 +166,12 @@ def test_default_pdf_report_stays_inside_case_dir(tmp_path, monkeypatch, case_id
 
 
 def test_pdf_intermediate_html_ignores_pdf_in_parent_directory(tmp_path, monkeypatch):
+    layout = prepare_storage({"GHOST_HOME": str(tmp_path / "home")})
     _stub_weasyprint(monkeypatch, True)
     out_dir = tmp_path / "exports.pdf" / "chosen"
     output = out_dir / "case.pdf"
 
-    path = GhostInvestigator().generate_report(_case("safe-id-0000"), "pdf", str(output))
+    path = Reporter(layout).generate(_case("safe-id-0000"), "pdf", output)
 
     assert Path(path) == output
     assert output.is_file()

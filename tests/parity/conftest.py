@@ -221,17 +221,28 @@ def api_server(ghost_home: Path) -> Iterator[ApiServer]:
 def api_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Flask test client pointed at a throwaway SQLite file."""
     home = tmp_path / "flask-home"
-    db_path = home / "data" / "ghost.db"
-    db_path.parent.mkdir(parents=True)
+    home.mkdir()
     monkeypatch.setenv("GHOST_HOME", str(home))
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", db_path)
-    from ghost.backend.db import init_db
-    from ghost.backend import server as server_mod
+    monkeypatch.setenv("GHOST_SECRET_KEY", API_SECRET)
+    monkeypatch.setenv("GHOST_API_TOKEN", API_TOKEN)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    from ghost.api import create_app
+    from ghost.runtime import build_runtime
 
-    init_db()
-    monkeypatch.setattr(server_mod.config, "api_token", API_TOKEN)
-    server_mod.reset_rate_limiter()
-    client = server_mod.app.test_client()
+    runtime = build_runtime(
+        {
+            "GHOST_HOME": str(home),
+            "GHOST_SECRET_KEY": API_SECRET,
+            "GHOST_API_TOKEN": API_TOKEN,
+            "GHOST_DEBUG": "false",
+            "GHOST_HOST": "127.0.0.1",
+            "GHOST_PORT": "5000",
+        },
+        cwd=tmp_path,
+    )
+    app = create_app(runtime)
+    client = app.test_client()
     client.ghost_home = home  # type: ignore[attr-defined]
     client.api_token = API_TOKEN  # type: ignore[attr-defined]
+    client.ghost_runtime = runtime  # type: ignore[attr-defined]
     return client

@@ -12,25 +12,32 @@ from pathlib import Path
 
 import pytest
 
-from ghost.backend.db import init_db
-from ghost.core.doctor import has_error, run_doctor_checks
-from ghost.core.paths import (
+from ghost.doctor import has_error, run_doctor_checks
+from ghost.paths import (
     data_path_doctor_detail,
     migrate_legacy_database,
     mode_bits,
     prepare_storage,
     resolve_layout,
 )
+from ghost.runtime import build_runtime
+from ghost.store import Store
 
 
 def _check(checks, name: str):
     return next(item for item in checks if item.name == name)
 
 
+def _doctor_checks(environ: dict[str, str] | None = None):
+    mapping = dict(os.environ if environ is None else environ)
+    runtime = build_runtime(mapping)
+    return run_doctor_checks(runtime, mapping)
+
+
 @pytest.fixture
 def isolated_env(monkeypatch, tmp_path):
     """Point platformdirs at tmp and clear home/database overrides."""
-    monkeypatch.setattr("ghost.core.paths.user_data_dir", lambda app: str(tmp_path / "xdg"))
+    monkeypatch.setattr("ghost.paths.user_data_dir", lambda app: str(tmp_path / "xdg"))
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("GHOST_HOME", raising=False)
     return tmp_path
@@ -98,7 +105,8 @@ class TestPermissions:
         try:
             home = isolated_env / "private"
             layout = prepare_storage({"GHOST_HOME": str(home)})
-            init_db(layout.database_path)
+            store = Store(layout.database_path)
+            store.init()
         finally:
             os.umask(previous)
 
@@ -140,15 +148,14 @@ class TestLegacyMigration:
 
     def test_copies_and_does_not_move(self, isolated_env, monkeypatch):
         legacy = self._legacy(isolated_env)
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
 
         def fail_move(*_args, **_kwargs):
             raise AssertionError("legacy database must be copied, not moved")
 
-        monkeypatch.setattr("ghost.core.paths.shutil.move", fail_move)
+        monkeypatch.setattr("ghost.paths.shutil.move", fail_move)
         home = isolated_env / "home"
         source_inode = legacy.stat().st_ino
-        layout = prepare_storage({"GHOST_HOME": str(home)})
+        layout = prepare_storage({"GHOST_HOME": str(home)}, legacy_path=legacy)
 
         assert _marker(layout.database_path) == "legacy-sqlite"
         assert _marker(legacy) == "legacy-sqlite"
@@ -157,7 +164,7 @@ class TestLegacyMigration:
         assert mode_bits(legacy) == 0o644
         assert mode_bits(layout.database_path) == 0o600
 
-    def test_backup_includes_uncheckpointed_wal_row(self, isolated_env, monkeypatch):
+    def test_backup_includes_uncheckpointed_wal_row(self, isolated_env):
         legacy = isolated_env / "package" / "data" / "ghost.db"
         legacy.parent.mkdir(parents=True)
         writer = sqlite3.connect(legacy)
@@ -177,9 +184,8 @@ class TestLegacyMigration:
         finally:
             untouched.close()
 
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
         try:
-            layout = prepare_storage({"GHOST_HOME": str(isolated_env / "home")})
+            layout = prepare_storage({"GHOST_HOME": str(isolated_env / "home")}, legacy_path=legacy)
             assert _marker(layout.database_path) == "wal-only"
             assert legacy.exists()
             assert _marker(legacy) == "wal-only"
@@ -189,20 +195,18 @@ class TestLegacyMigration:
     @pytest.mark.parametrize("err", [errno.EPERM, errno.ENOTSUP])
     def test_link_oserror_falls_back_to_exclusive_copy(self, isolated_env, monkeypatch, err):
         legacy = self._legacy(isolated_env)
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
 
         def no_link(*_args, **_kwargs):
             raise OSError(err, os.strerror(err))
 
-        monkeypatch.setattr("ghost.core.paths.os.link", no_link)
-        layout = prepare_storage({"GHOST_HOME": str(isolated_env / "home")})
+        monkeypatch.setattr("ghost.paths.os.link", no_link)
+        layout = prepare_storage({"GHOST_HOME": str(isolated_env / "home")}, legacy_path=legacy)
         assert _marker(layout.database_path) == "legacy-sqlite"
         assert _marker(legacy) == "legacy-sqlite"
         assert legacy.stat().st_ino != layout.database_path.stat().st_ino
 
     def test_link_and_exclusive_copy_failure_does_not_crash(self, isolated_env, monkeypatch, caplog):
         legacy = self._legacy(isolated_env)
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
 
         def no_link(*_args, **_kwargs):
             raise OSError(errno.EPERM, "Operation not permitted")
@@ -210,58 +214,56 @@ class TestLegacyMigration:
         def no_open(*_args, **_kwargs):
             raise OSError(errno.ENOTSUP, "Operation not supported")
 
-        monkeypatch.setattr("ghost.core.paths.os.link", no_link)
-        monkeypatch.setattr("ghost.core.paths.os.open", no_open)
+        monkeypatch.setattr("ghost.paths.os.link", no_link)
+        monkeypatch.setattr("ghost.paths.os.open", no_open)
         home = isolated_env / "home"
-        with caplog.at_level(logging.WARNING, logger="ghost.core.paths"):
-            layout = prepare_storage({"GHOST_HOME": str(home)})
+        with caplog.at_level(logging.WARNING, logger="ghost.paths"):
+            layout = prepare_storage({"GHOST_HOME": str(home)}, legacy_path=legacy)
         assert layout.home == home
         assert not layout.database_path.exists()
         assert _marker(legacy) == "legacy-sqlite"
         assert any("Could not migrate" in record.getMessage() for record in caplog.records)
 
-    def test_logs_once(self, isolated_env, monkeypatch, caplog):
+    def test_logs_once(self, isolated_env, caplog):
         legacy = self._legacy(isolated_env)
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
         home = isolated_env / "home"
-        with caplog.at_level(logging.WARNING, logger="ghost.core.paths"):
-            first = prepare_storage({"GHOST_HOME": str(home)})
-            second = prepare_storage({"GHOST_HOME": str(home)})
+        with caplog.at_level(logging.WARNING, logger="ghost.paths"):
+            first = prepare_storage({"GHOST_HOME": str(home)}, legacy_path=legacy)
+            second = prepare_storage({"GHOST_HOME": str(home)}, legacy_path=legacy)
         assert first.database_path == second.database_path
-        messages = [record.getMessage() for record in caplog.records if record.name == "ghost.core.paths"]
+        messages = [record.getMessage() for record in caplog.records if record.name == "ghost.paths"]
         assert len(messages) == 1
         assert "Copied legacy Ghost database" in messages[0]
         assert str(legacy) in messages[0]
         assert "left the original in place" in messages[0]
 
-    def test_does_not_overwrite_existing_database(self, isolated_env, monkeypatch, caplog):
+    def test_does_not_overwrite_existing_database(self, isolated_env, caplog):
         legacy = self._legacy(isolated_env)
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
         home = isolated_env / "home"
         dest = home / "data" / "ghost.db"
         dest.parent.mkdir(parents=True)
         dest.write_bytes(b"keep-me")
 
-        with caplog.at_level(logging.WARNING, logger="ghost.core.paths"):
-            layout = prepare_storage({"GHOST_HOME": str(home)})
+        with caplog.at_level(logging.WARNING, logger="ghost.paths"):
+            layout = prepare_storage({"GHOST_HOME": str(home)}, legacy_path=legacy)
 
         assert layout.database_path.read_bytes() == b"keep-me"
         assert _marker(legacy) == "legacy-sqlite"
         assert legacy.exists()
         assert caplog.records == []
 
-    def test_skips_when_database_url_is_set(self, isolated_env, monkeypatch, caplog):
+    def test_skips_when_database_url_is_set(self, isolated_env, caplog):
         legacy = self._legacy(isolated_env)
-        monkeypatch.setattr("ghost.core.paths.LEGACY_DB_PATH", legacy)
         home = isolated_env / "home"
         database = isolated_env / "external" / "explicit.db"
 
-        with caplog.at_level(logging.WARNING, logger="ghost.core.paths"):
+        with caplog.at_level(logging.WARNING, logger="ghost.paths"):
             layout = prepare_storage(
                 {
                     "DATABASE_URL": f"sqlite:///{database}",
                     "GHOST_HOME": str(home),
-                }
+                },
+                legacy_path=legacy,
             )
 
         assert layout.source == "DATABASE_URL"
@@ -293,7 +295,7 @@ class TestDoctorDataPath:
     def test_reports_platformdirs(self, isolated_env):
         detail = data_path_doctor_detail({})
         assert detail == f"{isolated_env / 'xdg' / 'data'} (platformdirs)"
-        checks = run_doctor_checks()
+        checks = _doctor_checks()
         # Live process env, not the empty mapping above.
         assert _check(checks, "data path").ok is True
         assert _check(checks, "data path").detail.endswith("(platformdirs)")
@@ -301,20 +303,20 @@ class TestDoctorDataPath:
     def test_reports_ghost_home(self, isolated_env, monkeypatch):
         home = isolated_env / "from-env"
         monkeypatch.setenv("GHOST_HOME", str(home))
-        checks = run_doctor_checks()
+        checks = _doctor_checks()
         assert _check(checks, "data path").detail == f"{home / 'data'} (GHOST_HOME)"
 
     def test_reports_database_url(self, isolated_env, monkeypatch):
         database = isolated_env / "explicit" / "ghost.db"
         monkeypatch.setenv("GHOST_HOME", str(isolated_env / "ignored"))
         monkeypatch.setenv("DATABASE_URL", f"sqlite:///{database}")
-        checks = run_doctor_checks()
+        checks = _doctor_checks()
         assert _check(checks, "data path").detail == f"{database} (DATABASE_URL)"
 
     def test_doctor_json_includes_source(self, isolated_env, monkeypatch):
         from click.testing import CliRunner
 
-        from ghost.ui.cli import cli
+        from ghost.cli import cli
 
         home = isolated_env / "json-home"
         monkeypatch.setenv("GHOST_HOME", str(home))
@@ -329,9 +331,9 @@ class TestStartupWarnings:
         def boom(_path, _mode):
             raise OSError(errno.EPERM, "Operation not permitted")
 
-        monkeypatch.setattr("ghost.core.paths.os.chmod", boom)
+        monkeypatch.setattr("ghost.paths.os.chmod", boom)
         home = isolated_env / "home"
-        with caplog.at_level(logging.WARNING, logger="ghost.core.paths"):
+        with caplog.at_level(logging.WARNING, logger="ghost.paths"):
             layout = prepare_storage({"GHOST_HOME": str(home)})
         assert layout.home == home
         assert home.is_dir()
@@ -339,37 +341,37 @@ class TestStartupWarnings:
 
     def test_unowned_home_warns_and_continues(self, isolated_env, monkeypatch, caplog):
         current_uid = os.getuid()
-        monkeypatch.setattr("ghost.core.paths.os.getuid", lambda: current_uid + 1)
+        monkeypatch.setattr("ghost.paths.os.getuid", lambda: current_uid + 1)
         home = isolated_env / "home"
-        with caplog.at_level(logging.WARNING, logger="ghost.core.paths"):
+        with caplog.at_level(logging.WARNING, logger="ghost.paths"):
             layout = prepare_storage({"GHOST_HOME": str(home)})
         assert layout.home == home
         assert any("is not owned by the current user" in record.getMessage() for record in caplog.records)
 
     def test_doctor_warns_when_legacy_reports_exist(self, isolated_env, monkeypatch, tmp_path):
-        package = tmp_path / "pkg"
-        report = package / "investigations" / "abc" / "report.html"
+        reports = tmp_path / "pkg" / "investigations"
+        report = reports / "abc" / "report.html"
         report.parent.mkdir(parents=True)
         report.write_text("old", encoding="utf-8")
-        monkeypatch.setattr("ghost.core.paths.PACKAGE_DIR", package)
-        checks = run_doctor_checks()
+        monkeypatch.setattr("ghost.paths.LEGACY_REPORTS_DIR", reports)
+        checks = _doctor_checks()
         warning = _check(checks, "legacy reports")
         assert warning.ok is False
         assert warning.severity == "warn"
-        assert str(package / "investigations") in warning.detail
+        assert str(reports) in warning.detail
         assert "not migrated" in warning.detail
 
     def test_doctor_ignores_empty_legacy_reports_dir(self, isolated_env, monkeypatch, tmp_path):
-        package = tmp_path / "pkg"
-        (package / "investigations").mkdir(parents=True)
-        monkeypatch.setattr("ghost.core.paths.PACKAGE_DIR", package)
-        checks = run_doctor_checks()
+        reports = tmp_path / "pkg" / "investigations"
+        reports.mkdir(parents=True)
+        monkeypatch.setattr("ghost.paths.LEGACY_REPORTS_DIR", reports)
+        checks = _doctor_checks()
         assert all(item.name != "legacy reports" for item in checks)
 
     def test_doctor_warns_when_ghost_home_is_relative(self, isolated_env, monkeypatch):
         monkeypatch.chdir(isolated_env)
         monkeypatch.setenv("GHOST_HOME", "relative-home")
-        checks = run_doctor_checks()
+        checks = _doctor_checks()
         warning = _check(checks, "GHOST_HOME")
         assert warning.ok is False
         assert warning.severity == "warn"
@@ -379,5 +381,5 @@ class TestStartupWarnings:
 
     def test_doctor_accepts_absolute_ghost_home(self, isolated_env, monkeypatch):
         monkeypatch.setenv("GHOST_HOME", str(isolated_env / "absolute"))
-        checks = run_doctor_checks()
+        checks = _doctor_checks()
         assert all(item.name != "GHOST_HOME" for item in checks)

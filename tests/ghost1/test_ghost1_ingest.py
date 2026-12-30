@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from ghost1.ingest import MAX_INGEST_BYTES, IngestError, ingest_file
-from ghost1.store import Store
-from tests.ghost1.conftest import load_json_output, run_ghost1
+from ghost.ingest import MAX_INGEST_BYTES, IngestError, ingest_file
+from ghost.store import Store
+from tests.ghost1.conftest import load_json_output, run_ghost
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ingest"
 FROZEN = datetime(2026, 10, 9, 8, 33, tzinfo=timezone.utc)
@@ -57,20 +57,20 @@ def test_cli_ingest_fixture_creates_readable_case(ghost_home, filename, tool, ca
     args = ["ingest", str(source), "--tool", tool, "--authorized", "--scope", "authorized tool ingest"]
     if case:
         args.extend(["--case", case])
-    result = run_ghost1(args, home=ghost_home)
+    result = run_ghost(args, home=ghost_home)
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Created case" in result.stdout
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     assert digest in result.stdout
 
-    listed = load_json_output(run_ghost1(["list", "--json"], home=ghost_home))
+    listed = load_json_output(run_ghost(["list", "--json"], home=ghost_home))
     assert len(listed) == 1
     assert listed[0]["target"] == target
     assert listed[0]["input_type"] == input_type
     assert listed[0]["authorized_use"] is True
     assert listed[0]["scope"] == "authorized tool ingest"
 
-    shown = load_json_output(run_ghost1(["show", listed[0]["id"], "--json"], home=ghost_home))
+    shown = load_json_output(run_ghost(["show", listed[0]["id"], "--json"], home=ghost_home))
     ingest_records = shown["findings"]["ingest"]["records"]
     assert len(ingest_records) == records
     for record in ingest_records:
@@ -81,37 +81,37 @@ def test_cli_ingest_fixture_creates_readable_case(ghost_home, filename, tool, ca
 
 
 def test_cli_sherlock_txt_without_case_imports_nothing(ghost_home):
-    result = run_ghost1(
+    result = run_ghost(
         ["ingest", str(FIXTURES / "sherlock-demo_user.txt"), "--tool", "sherlock"],
         home=ghost_home,
     )
     combined = result.stdout + result.stderr
     assert result.returncode != 0
     assert combined.rstrip().endswith("Nothing was imported.")
-    assert load_json_output(run_ghost1(["list", "--json"], home=ghost_home)) == []
+    assert load_json_output(run_ghost(["list", "--json"], home=ghost_home)) == []
 
 
 def test_cli_csv_keeps_exact_claimed_url(ghost_home):
-    result = run_ghost1(
+    result = run_ghost(
         ["ingest", str(FIXTURES / "sherlock-demo_user.csv"), "--tool", "sherlock", "--authorized"],
         home=ghost_home,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    case_id = load_json_output(run_ghost1(["list", "--json"], home=ghost_home))[0]["id"]
-    shown = load_json_output(run_ghost1(["show", case_id, "--json"], home=ghost_home))
+    case_id = load_json_output(run_ghost(["list", "--json"], home=ghost_home))[0]["id"]
+    shown = load_json_output(run_ghost(["show", case_id, "--json"], home=ghost_home))
     claimed = next(record for record in shown["findings"]["ingest"]["records"] if record["status"] == "Claimed")
     assert claimed["url"] == EXACT_URL
     assert claimed["provenance"]["url"] == EXACT_URL
 
 
 def test_cli_second_ingest_appends_records(ghost_home):
-    first = run_ghost1(
+    first = run_ghost(
         ["ingest", str(FIXTURES / "sherlock-demo_user.csv"), "--tool", "sherlock"],
         home=ghost_home,
     )
     assert first.returncode == 0, first.stdout + first.stderr
-    case_id = load_json_output(run_ghost1(["list", "--json"], home=ghost_home))[0]["id"]
-    second = run_ghost1(
+    case_id = load_json_output(run_ghost(["list", "--json"], home=ghost_home))[0]["id"]
+    second = run_ghost(
         [
             "ingest",
             str(FIXTURES / "maigret-demo_user-simple.json"),
@@ -124,7 +124,7 @@ def test_cli_second_ingest_appends_records(ghost_home):
     )
     assert second.returncode == 0, second.stdout + second.stderr
     assert "Updated case" in second.stdout
-    shown = load_json_output(run_ghost1(["show", case_id, "--json"], home=ghost_home))
+    shown = load_json_output(run_ghost(["show", case_id, "--json"], home=ghost_home))
     assert len(shown["findings"]["ingest"]["records"]) == 3
 
 
@@ -301,7 +301,7 @@ def test_whitespace_case_fails(tmp_path):
 def test_size_cap_stat_before_read(tmp_path, monkeypatch):
     store = _store(tmp_path)
     assert MAX_INGEST_BYTES == 50 * 1024 * 1024
-    monkeypatch.setattr("ghost1.ingest.MAX_INGEST_BYTES", 10)
+    monkeypatch.setattr("ghost.ingest.MAX_INGEST_BYTES", 10)
     path = tmp_path / "big.csv"
     path.write_bytes(b"x" * 11)
     calls = {"open": 0}
@@ -321,7 +321,7 @@ def test_size_cap_stat_before_read(tmp_path, monkeypatch):
 
 def test_bounded_read_rejects_growth(tmp_path, monkeypatch):
     store = _store(tmp_path)
-    monkeypatch.setattr("ghost1.ingest.MAX_INGEST_BYTES", 10)
+    monkeypatch.setattr("ghost.ingest.MAX_INGEST_BYTES", 10)
     path = tmp_path / "grows.csv"
     path.write_bytes(b"x" * 11)
     real_stat = Path.stat
@@ -380,7 +380,7 @@ def test_csv_field_over_the_reader_limit_is_an_ingest_error(tmp_path):
 
 
 def test_parser_does_not_import_network_or_process_modules():
-    import ghost1.ingest as ingest_module
+    import ghost.ingest as ingest_module
 
     tree = ast.parse(Path(ingest_module.__file__).read_text(encoding="utf-8"))
     imported = set()
@@ -395,9 +395,9 @@ def test_parser_does_not_import_network_or_process_modules():
 def test_cli_failure_text_ends_with_nothing_imported(ghost_home, tmp_path):
     bad = tmp_path / "bad.csv"
     bad.write_text("username,url\ndemo_user,https://example.com/demo_user\n", encoding="utf-8")
-    result = run_ghost1(["ingest", str(bad), "--tool", "sherlock"], home=ghost_home)
+    result = run_ghost(["ingest", str(bad), "--tool", "sherlock"], home=ghost_home)
     combined = (result.stdout + result.stderr).rstrip()
     assert result.returncode != 0
     assert combined.endswith("Nothing was imported.")
     assert "Traceback" not in combined
-    assert load_json_output(run_ghost1(["list", "--json"], home=ghost_home)) == []
+    assert load_json_output(run_ghost(["list", "--json"], home=ghost_home)) == []

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ghost-osint"
-version = "0.1.0"
+version = "1.0.0"
 description = "Local authorized OSINT case-file tool with provenance"
 readme = "README.md"
 license = {text = "MIT"}
@@ -65,7 +65,7 @@ dev = [
 ]
 
 [project.scripts]
-ghost = "ghost.ui.cli:main"
+ghost = "ghost.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/juliosuas/ghost"
@@ -73,7 +73,7 @@ Repository = "https://github.com/juliosuas/ghost"
 Issues = "https://github.com/juliosuas/ghost/issues"
 
 [tool.setuptools.packages.find]
-include = ["ghost*", "ghost1*"]
+include = ["ghost*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

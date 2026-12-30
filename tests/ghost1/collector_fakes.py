@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from ghost1.collectors.protocol import CollectorPorts, HttpResponse, SubprocessResult
+from ghost.collectors.protocol import CollectorPorts, HttpResponse, SubprocessResult
 
 
 def json_response(payload: Any, status: int = 200, headers: Mapping[str, str] | None = None) -> HttpResponse:

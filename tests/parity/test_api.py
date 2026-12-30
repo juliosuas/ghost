@@ -50,11 +50,23 @@ def test_bearer_and_header_tokens_allow_list(api_client):
     assert bearer.get_json() == []
 
 
-def test_missing_configured_token_fails_closed(api_client, monkeypatch):
-    from ghost.backend import server as server_mod
+def test_missing_configured_token_fails_closed(tmp_path):
+    from ghost.api import create_app
+    from ghost.runtime import build_runtime
 
-    monkeypatch.setattr(server_mod.config, "api_token", "")
-    response = api_client.get("/api/investigations", headers={"X-Ghost-Token": "anything"})
+    home = tmp_path / "empty-token-home"
+    runtime = build_runtime(
+        {
+            "GHOST_HOME": str(home),
+            "GHOST_SECRET_KEY": API_SECRET,
+            "GHOST_API_TOKEN": "",
+            "GHOST_DEBUG": "false",
+            "GHOST_HOST": "127.0.0.1",
+        },
+        cwd=tmp_path,
+    )
+    client = create_app(runtime).test_client()
+    response = client.get("/api/investigations", headers={"X-Ghost-Token": "anything"})
     assert response.status_code == 401
 
 

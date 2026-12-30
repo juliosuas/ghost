@@ -6,23 +6,25 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db
-from ghost.core.report_generator import ReportGenerator
-from ghost.ui.cli import cli
+from ghost.cli import cli
+from ghost.paths import prepare_storage
+from ghost.report import Reporter
+from tests.support import store_for
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
 SAMPLE_CASE = EXAMPLES / "sample-username-case.json"
 
 
 @pytest.fixture(autouse=True)
-def _setup_test_db(tmp_path, monkeypatch):
-    """Point Ghost at a throwaway SQLite file for each test."""
-    test_db = tmp_path / "test_ghost.db"
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", test_db)
-    init_db()
+def _setup_test_home(tmp_path, monkeypatch):
+    """Point Ghost at a throwaway home for each test."""
+    home = tmp_path / "home"
+    monkeypatch.setenv("GHOST_HOME", str(home))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    return home
 
 
-def test_sample_username_case_is_importable():
+def test_sample_username_case_is_importable(tmp_path):
     """The shipped username sample must import as a Ghost case file."""
     data = json.loads(SAMPLE_CASE.read_text(encoding="utf-8"))
     required = {"id", "target", "input_type", "status", "started_at"}
@@ -34,18 +36,20 @@ def test_sample_username_case_is_importable():
     result = CliRunner().invoke(cli, ["import", str(SAMPLE_CASE)])
     assert result.exit_code == 0, result.output
 
-    loaded = get_investigation(data["id"])
+    loaded = store_for(tmp_path / "home").get(data["id"])
     assert loaded is not None
-    assert loaded["scope"] == "authorized self-audit demo"
-    assert loaded["findings"]["username"]["platforms_checked"] == 70
-    assert loaded["findings"]["username"]["found_count"] == 3
+    public = loaded.to_dict()
+    assert public["scope"] == "authorized self-audit demo"
+    assert public["findings"]["username"]["platforms_checked"] == 70
+    assert public["findings"]["username"]["found_count"] == 3
 
 
 def test_sample_case_report_provenance(tmp_path):
     """Report provenance should list the sample's placeholder source URLs."""
     data = json.loads(SAMPLE_CASE.read_text(encoding="utf-8"))
     output = tmp_path / "report.json"
-    ReportGenerator().generate(data, "json", str(output))
+    layout = prepare_storage({"GHOST_HOME": str(tmp_path / "home")})
+    Reporter(layout).generate(data, "json", output)
 
     report = json.loads(output.read_text(encoding="utf-8"))
     provenance = report["provenance"]

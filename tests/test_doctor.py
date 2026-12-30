@@ -7,8 +7,9 @@ import json
 import pytest
 from click.testing import CliRunner
 
-from ghost.core.doctor import has_error, run_doctor_checks, summarize_doctor_checks
-from ghost.ui.cli import cli
+from ghost.cli import cli
+from ghost.doctor import has_error, run_doctor_checks, summarize_doctor_checks
+from ghost.runtime import build_runtime
 
 SECURE_SECRET = "unit-test-secret-not-a-default"
 SECURE_TOKEN = "unit-test-api-token"
@@ -18,33 +19,52 @@ def _check(checks, name: str):
     return next(item for item in checks if item.name == name)
 
 
+def _doctor(tmp_path, monkeypatch, extra: dict[str, str] | None = None):
+    home = tmp_path / "doctor-home"
+    environ = {"GHOST_HOME": str(home)}
+    monkeypatch.setenv("GHOST_HOME", str(home))
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    if extra:
+        environ.update(extra)
+        for key, value in extra.items():
+            monkeypatch.setenv(key, value)
+    runtime = build_runtime(environ)
+    return run_doctor_checks(runtime, environ), runtime, environ
+
+
 @pytest.fixture
-def secure_env(monkeypatch):
+def secure_env(monkeypatch, tmp_path):
     """Loopback-ready server env: secret + token set, host on 127.0.0.1."""
+    monkeypatch.setenv("GHOST_HOME", str(tmp_path / "secure-home"))
     monkeypatch.setenv("GHOST_SECRET_KEY", SECURE_SECRET)
     monkeypatch.setenv("GHOST_HOST", "127.0.0.1")
     monkeypatch.setenv("GHOST_API_TOKEN", SECURE_TOKEN)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
 @pytest.fixture
-def cli_only_env(monkeypatch):
+def cli_only_env(monkeypatch, tmp_path):
     """CLI-only: secret + token set so doctor can pass; host unset is allowed."""
+    monkeypatch.setenv("GHOST_HOME", str(tmp_path / "cli-home"))
     monkeypatch.setenv("GHOST_SECRET_KEY", SECURE_SECRET)
     monkeypatch.setenv("GHOST_API_TOKEN", SECURE_TOKEN)
     monkeypatch.delenv("GHOST_HOST", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
 @pytest.fixture
-def insecure_default_env(monkeypatch):
+def insecure_default_env(monkeypatch, tmp_path):
     """Fresh clone: no secret, no token, host unset."""
+    monkeypatch.setenv("GHOST_HOME", str(tmp_path / "insecure-home"))
     monkeypatch.delenv("GHOST_SECRET_KEY", raising=False)
     monkeypatch.delenv("GHOST_HOST", raising=False)
     monkeypatch.delenv("GHOST_API_TOKEN", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
 
 
 class TestDoctorExposureGates:
-    def test_fresh_clone_fails_closed_on_missing_secret_and_token(self, insecure_default_env):
-        checks = run_doctor_checks()
+    def test_fresh_clone_fails_closed_on_missing_secret_and_token(self, insecure_default_env, tmp_path, monkeypatch):
+        checks, _runtime, _environ = _doctor(tmp_path, monkeypatch)
         summary = summarize_doctor_checks(checks)
 
         assert _check(checks, "GHOST_SECRET_KEY").ok is False
@@ -56,32 +76,49 @@ class TestDoctorExposureGates:
         assert _check(checks, "GHOST_HOST").ok is True
         assert "unset" in _check(checks, "GHOST_HOST").detail
         assert has_error(checks) is True
-        assert summary["ok"] is False
-        assert summary["error_count"] >= 2
+        assert summary.ok is False
+        assert summary.error_count >= 2
 
-    def test_insecure_secret_default_fails(self, monkeypatch, cli_only_env):
+    def test_insecure_secret_default_fails(self, monkeypatch, cli_only_env, tmp_path):
         monkeypatch.setenv("GHOST_SECRET_KEY", "ghost-dev-key")
-        checks = run_doctor_checks()
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": "ghost-dev-key", "GHOST_API_TOKEN": SECURE_TOKEN},
+        )
         secret = _check(checks, "GHOST_SECRET_KEY")
         assert secret.ok is False
         assert secret.severity == "error"
         assert "insecure" in secret.detail
         assert has_error(checks) is True
-        assert summarize_doctor_checks(checks)["ok"] is False
+        assert summarize_doctor_checks(checks).ok is False
 
-    def test_example_placeholder_secret_fails(self, monkeypatch, cli_only_env):
-        monkeypatch.setenv("GHOST_SECRET_KEY", "change-this-to-a-random-string")
-        checks = run_doctor_checks()
+    def test_example_placeholder_secret_fails(self, monkeypatch, cli_only_env, tmp_path):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": "change-this-to-a-random-string", "GHOST_API_TOKEN": SECURE_TOKEN},
+        )
         assert _check(checks, "GHOST_SECRET_KEY").ok is False
 
-    def test_blank_secret_fails(self, monkeypatch, cli_only_env):
-        monkeypatch.setenv("GHOST_SECRET_KEY", "   ")
-        checks = run_doctor_checks()
+    def test_blank_secret_fails(self, monkeypatch, cli_only_env, tmp_path):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": "   ", "GHOST_API_TOKEN": SECURE_TOKEN},
+        )
         assert _check(checks, "GHOST_SECRET_KEY").ok is False
 
-    def test_public_host_fails(self, monkeypatch, cli_only_env):
-        monkeypatch.setenv("GHOST_HOST", "0.0.0.0")
-        checks = run_doctor_checks()
+    def test_public_host_fails(self, monkeypatch, cli_only_env, tmp_path):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {
+                "GHOST_SECRET_KEY": SECURE_SECRET,
+                "GHOST_API_TOKEN": SECURE_TOKEN,
+                "GHOST_HOST": "0.0.0.0",
+            },
+        )
         host = _check(checks, "GHOST_HOST")
         assert host.ok is False
         assert host.severity == "error"
@@ -89,42 +126,63 @@ class TestDoctorExposureGates:
         assert has_error(checks) is True
 
     @pytest.mark.parametrize("host", ["8.8.8.8", "example.com", "::"])
-    def test_non_loopback_host_fails(self, monkeypatch, cli_only_env, host):
-        monkeypatch.setenv("GHOST_HOST", host)
-        checks = run_doctor_checks()
+    def test_non_loopback_host_fails(self, monkeypatch, cli_only_env, tmp_path, host):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": SECURE_SECRET, "GHOST_API_TOKEN": SECURE_TOKEN, "GHOST_HOST": host},
+        )
         assert _check(checks, "GHOST_HOST").ok is False
 
     @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "LOCALHOST", "::1"])
-    def test_loopback_host_passes(self, monkeypatch, cli_only_env, host):
-        monkeypatch.setenv("GHOST_HOST", host)
-        checks = run_doctor_checks()
+    def test_loopback_host_passes(self, monkeypatch, cli_only_env, tmp_path, host):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": SECURE_SECRET, "GHOST_API_TOKEN": SECURE_TOKEN, "GHOST_HOST": host},
+        )
         assert _check(checks, "GHOST_HOST").ok is True
         assert has_error(checks) is False
 
-    def test_unset_host_passes_when_secret_and_token_set(self, cli_only_env):
-        checks = run_doctor_checks()
+    def test_unset_host_passes_when_secret_and_token_set(self, cli_only_env, tmp_path, monkeypatch):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": SECURE_SECRET, "GHOST_API_TOKEN": SECURE_TOKEN},
+        )
         assert _check(checks, "GHOST_HOST").ok is True
         assert has_error(checks) is False
-        assert summarize_doctor_checks(checks)["ok"] is True
+        assert summarize_doctor_checks(checks).ok is True
 
-    def test_empty_api_token_fails(self, monkeypatch, secure_env):
-        monkeypatch.setenv("GHOST_API_TOKEN", "")
-        checks = run_doctor_checks()
+    def test_empty_api_token_fails(self, monkeypatch, secure_env, tmp_path):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {"GHOST_SECRET_KEY": SECURE_SECRET, "GHOST_API_TOKEN": "", "GHOST_HOST": "127.0.0.1"},
+        )
         token = _check(checks, "GHOST_API_TOKEN")
         assert token.ok is False
         assert token.severity == "error"
         assert has_error(checks) is True
 
-    def test_secure_env_passes(self, secure_env):
-        checks = run_doctor_checks()
+    def test_secure_env_passes(self, secure_env, tmp_path, monkeypatch):
+        checks, _runtime, _environ = _doctor(
+            tmp_path,
+            monkeypatch,
+            {
+                "GHOST_SECRET_KEY": SECURE_SECRET,
+                "GHOST_API_TOKEN": SECURE_TOKEN,
+                "GHOST_HOST": "127.0.0.1",
+            },
+        )
         summary = summarize_doctor_checks(checks)
         assert _check(checks, "GHOST_SECRET_KEY").ok is True
         assert _check(checks, "GHOST_HOST").ok is True
         assert _check(checks, "GHOST_API_TOKEN").ok is True
         assert has_error(checks) is False
-        assert summary["ok"] is True
-        assert summary["error_count"] == 0
-        names = {item["name"] for item in summary["checks"]}
+        assert summary.ok is True
+        assert summary.error_count == 0
+        names = {item["name"] for item in summary.to_dict()["checks"]}
         assert {"GHOST_SECRET_KEY", "GHOST_HOST", "GHOST_API_TOKEN"} <= names
 
 

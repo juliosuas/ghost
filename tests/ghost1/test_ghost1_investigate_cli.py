@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 
-from ghost1.domain import REPORT_PROVENANCE_KEYS
-from tests.ghost1.conftest import load_json_output, run_ghost1
+from ghost.domain import REPORT_PROVENANCE_KEYS
+from tests.ghost1.conftest import load_json_output, run_ghost
 
 
 def test_investigate_json_writes_report_and_does_not_insert_sqlite(ghost_home, tmp_path):
     report_path = tmp_path / "ghost1-report.json"
-    result = run_ghost1(
+    result = run_ghost(
         [
             "investigate",
             "demo_user",
@@ -39,12 +39,12 @@ def test_investigate_json_writes_report_and_does_not_insert_sqlite(ghost_home, t
     assert report["provenance"]["modules_run"] == ["username"]
     assert report["findings"]["username"]["username"] == "demo_user"
     assert report["findings"]["username"]["platforms_checked"] == 70
-    assert load_json_output(run_ghost1(["list", "--json"], home=ghost_home)) == []
+    assert load_json_output(run_ghost(["list", "--json"], home=ghost_home)) == []
 
 
 def test_investigate_without_authorized_records_false(ghost_home, tmp_path):
     report_path = tmp_path / "unauth.json"
-    result = run_ghost1(
+    result = run_ghost(
         [
             "investigate",
             "demo_user",
@@ -70,7 +70,7 @@ def test_investigate_without_authorized_records_false(ghost_home, tmp_path):
 
 def test_unknown_modules_complete_with_empty_findings(ghost_home, tmp_path):
     report_path = tmp_path / "nosuch.json"
-    result = run_ghost1(
+    result = run_ghost(
         [
             "investigate",
             "demo_user",
@@ -94,7 +94,7 @@ def test_unknown_modules_complete_with_empty_findings(ghost_home, tmp_path):
 
 def test_default_username_run_does_not_include_experimental_modules(ghost_home, tmp_path):
     report_path = tmp_path / "default.json"
-    result = run_ghost1(
+    result = run_ghost(
         [
             "investigate",
             "demo_user",
@@ -119,7 +119,7 @@ def test_default_username_run_does_not_include_experimental_modules(ghost_home, 
 
 def test_modules_social_runs_experimental_collector(ghost_home, tmp_path):
     report_path = tmp_path / "social.json"
-    result = run_ghost1(
+    result = run_ghost(
         [
             "investigate",
             "demo_user",
@@ -141,7 +141,7 @@ def test_modules_social_runs_experimental_collector(ghost_home, tmp_path):
 
 
 def test_default_report_path_is_under_investigations(ghost_home):
-    result = run_ghost1(
+    result = run_ghost(
         ["investigate", "demo_user", "--type", "username", "--modules", "username", "--no-ai", "--format", "json"],
         home=ghost_home,
         offline=True,
@@ -152,11 +152,11 @@ def test_default_report_path_is_under_investigations(ghost_home):
     assert len(reports) == 1
     payload = json.loads(reports[0].read_text(encoding="utf-8"))
     assert payload["target"] == "demo_user"
-    assert load_json_output(run_ghost1(["list", "--json"], home=ghost_home)) == []
+    assert load_json_output(run_ghost(["list", "--json"], home=ghost_home)) == []
 
 
 def test_doctor_json_fails_closed_without_secret_and_token(ghost_home):
-    result = run_ghost1(
+    result = run_ghost(
         ["doctor", "--json"],
         home=ghost_home,
         extra_env={"GHOST_SECRET_KEY": None, "GHOST_API_TOKEN": None, "GHOST_HOST": None},
@@ -172,7 +172,7 @@ def test_doctor_json_fails_closed_without_secret_and_token(ghost_home):
 
 
 def test_doctor_json_passes_with_loopback_secret_and_token(ghost_home):
-    result = run_ghost1(
+    result = run_ghost(
         ["doctor", "--json"],
         home=ghost_home,
         extra_env={
@@ -188,14 +188,14 @@ def test_doctor_json_passes_with_loopback_secret_and_token(ghost_home):
 
 
 def test_interactive_non_tty_aborts_after_menu(ghost_home):
-    result = run_ghost1(["interactive"], home=ghost_home, stdin="")
+    result = run_ghost(["interactive"], home=ghost_home, stdin="")
     combined = result.stdout + result.stderr
     assert result.returncode != 0
     assert "INVESTIGATION MENU" in combined or "Username Investigation" in combined
 
 
 def test_no_command_non_tty_prints_menu(ghost_home):
-    result = run_ghost1([], home=ghost_home, stdin="")
+    result = run_ghost([], home=ghost_home, stdin="")
     combined = result.stdout + result.stderr
     assert result.returncode != 0
     assert "Username Investigation" in combined
