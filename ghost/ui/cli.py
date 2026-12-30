@@ -318,6 +318,7 @@ def ingest(source_file, tool, case, scope, authorized):
             case=case,
             scope=scope,
             authorized_use=authorized,
+            store=open_store(),
         )
     except IngestError as exc:
         raise click.ClickException(f"{exc} Nothing was imported.") from exc
@@ -437,7 +438,7 @@ def run_investigation(
 ):
     """Execute an investigation with progress display."""
     run_config = replace(config, openai_api_key="") if no_ai else config
-    investigator = GhostInvestigator(config_override=run_config)
+    investigator = GhostInvestigator(config_override=run_config, store=open_store())
 
     console.print()
     console.print(

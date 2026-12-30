@@ -210,10 +210,11 @@ class TestDatabaseConfiguration:
 
     def test_plain_relative_database_path_resolves_under_data_dir(self):
         from ghost.backend.store import resolve_database_path
-        from ghost.core.config import DATA_DIR
+        from ghost.core.config import current_layout
 
-        assert resolve_database_path("ghost-local.db") == DATA_DIR / "ghost-local.db"
-        assert resolve_database_path("sqlite:///ghost-local.db") == DATA_DIR / "ghost-local.db"
+        data_dir = current_layout().data_dir
+        assert resolve_database_path("ghost-local.db") == data_dir / "ghost-local.db"
+        assert resolve_database_path("sqlite:///ghost-local.db") == data_dir / "ghost-local.db"
 
     def test_unsupported_database_scheme_is_explicit(self):
         from ghost.backend.store import resolve_database_path

@@ -86,13 +86,14 @@ class Investigation:
 class GhostInvestigator:
     """Main investigation orchestrator."""
 
-    def __init__(self, config_override: Config | None = None, collectors=None):
+    def __init__(self, config_override: Config | None = None, collectors=None, store=None, report_generator=None):
         self.config = config_override or config
         self._modules = collectors or build_collectors(self.config)
         self.correlator = Correlator(self.config)
         self.analyzer = AIAnalyzer(self.config)
         self.summarizer = Summarizer(self.config)
-        self.report_generator = ReportGenerator()
+        self.report_generator = report_generator or ReportGenerator()
+        self.store = store
         self._progress_callback = None
 
     def set_progress_callback(self, callback):
