@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import SCHEMA_VERSION, get_investigation, init_db, list_investigations
+from ghost.backend.db import get_investigation, init_db, list_investigations
 from ghost.backend import server as server_mod
 from ghost.ui.cli import cli
 
@@ -64,30 +64,105 @@ def test_cli_import_list_show_export_delete_roundtrip(tmp_path):
     assert get_investigation(case["id"]) is None
 
 
+# Frozen schema version 2. Do not derive this SQL or the expected version
+# from the current SCHEMA_VERSION constant.
+_V2_SCHEMA = """
+CREATE TABLE investigations (
+    id TEXT PRIMARY KEY,
+    target TEXT NOT NULL,
+    input_type TEXT NOT NULL,
+    scope TEXT DEFAULT '',
+    authorized_use INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    started_at TEXT NOT NULL,
+    completed_at TEXT,
+    summary TEXT DEFAULT '',
+    risk_score REAL DEFAULT 0.0,
+    errors TEXT DEFAULT '[]',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id TEXT NOT NULL,
+    module_name TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    collected_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE entities (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id TEXT NOT NULL,
+    entity_type TEXT NOT NULL,
+    value TEXT NOT NULL,
+    platform TEXT DEFAULT '',
+    confidence REAL DEFAULT 0.0,
+    metadata TEXT DEFAULT '{}'
+);
+CREATE TABLE relationships (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id TEXT NOT NULL,
+    source_entity_id INTEGER NOT NULL,
+    target_entity_id INTEGER NOT NULL,
+    relationship_type TEXT NOT NULL,
+    evidence TEXT DEFAULT '',
+    confidence REAL DEFAULT 0.0
+);
+CREATE TABLE schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+INSERT INTO schema_migrations (version) VALUES (2);
+"""
+
+
 def test_schema_v2_database_opens_and_lists_case(tmp_path, monkeypatch):
     db_path = tmp_path / "legacy-v2.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(_V2_SCHEMA)
+    conn.execute(
+        """
+        INSERT INTO investigations
+            (id, target, input_type, scope, authorized_use, status, started_at, completed_at, summary, risk_score, errors)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "a1b2c3d4-e5f6-4789-8abc-def012345678",
+            "demo_user",
+            "username",
+            "authorized self-audit demo",
+            1,
+            "completed",
+            "2026-09-17T12:00:00+00:00",
+            "2026-09-17T12:00:08+00:00",
+            "synthetic sample",
+            0.1,
+            "[]",
+        ),
+    )
+    conn.execute(
+        "INSERT INTO findings (investigation_id, module_name, data) VALUES (?, ?, ?)",
+        (
+            "a1b2c3d4-e5f6-4789-8abc-def012345678",
+            "username",
+            json.dumps({"username": "demo_user", "found_count": 3, "profiles": []}),
+        ),
+    )
+    conn.commit()
+    conn.close()
+
     monkeypatch.setattr("ghost.backend.db.DB_PATH", db_path)
     init_db()
 
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    versions = [row["version"] for row in conn.execute("SELECT version FROM schema_migrations")]
-    columns = {row["name"] for row in conn.execute("PRAGMA table_info(investigations)")}
-    conn.close()
-    assert SCHEMA_VERSION in versions
-    assert {"scope", "authorized_use"} <= columns
-
-    runner = CliRunner()
-    imported = runner.invoke(cli, ["import", str(SAMPLE_CASE)])
-    assert imported.exit_code == 0, imported.output
-
-    init_db()
     loaded = get_investigation("a1b2c3d4-e5f6-4789-8abc-def012345678")
     assert loaded is not None
     assert loaded["target"] == "demo_user"
     assert loaded["scope"] == "authorized self-audit demo"
     assert loaded["authorized_use"] is True
     assert list_investigations()[0]["id"] == loaded["id"]
+
+    runner = CliRunner()
+    shown = runner.invoke(cli, ["show", "a1b2c3d4", "--json"])
+    assert shown.exit_code == 0, shown.output
+    assert json.loads(shown.output)["target"] == "demo_user"
 
 
 def test_cli_ingest_sherlock_fixture_creates_case():
