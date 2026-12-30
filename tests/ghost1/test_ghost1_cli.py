@@ -14,7 +14,7 @@ UNSAFE_IDS = ["../../escaped", "..", ".", "a/b", "a\\b"]
 def test_help_lists_case_commands(ghost_home):
     result = run_ghost1(["--help"], home=ghost_home)
     assert result.returncode == 0, result.stderr
-    for command in ("list", "show", "export", "import", "delete"):
+    for command in ("list", "show", "export", "import", "ingest", "delete"):
         assert command in result.stdout
 
 

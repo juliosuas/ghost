@@ -1,7 +1,7 @@
-"""Minimal Ghost 1.0 CLI for case-file commands.
+"""Minimal Ghost 1.0 CLI for case-file commands and local ingest.
 
-List, show, export, import, and delete match the public case-file contract.
-Other commands report that they are not in this slice yet.
+List, show, export, import, delete, and ingest match the public case-file
+contract. Other commands report that they are not in this slice yet.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from rich.table import Table
 
 from ghost1.config import ConfigError
 from ghost1.domain import IMPORT_REQUIRED_KEYS, Case, case_id_text, is_safe_case_id
+from ghost1.ingest import IngestError, ingest_file
 from ghost1.runtime import Runtime, build_runtime
 
 console = Console()
@@ -271,11 +272,43 @@ def doctor(as_json: bool) -> None:
 
 
 @cli.command()
-@click.argument("source_file", metavar="FILE", required=False)
-@click.option("--tool", required=False)
-def ingest(source_file: str | None, tool: str | None) -> None:
-    """Ingest is not available in this storage slice."""
-    _not_in_slice()
+@click.argument("source_file", metavar="FILE", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--tool", type=click.Choice(["sherlock", "maigret", "holehe"]), required=True)
+@click.option(
+    "--case",
+    default=None,
+    help="Existing case id, unique id prefix, or target name. Unknown names create a case.",
+)
+@click.option(
+    "--scope", default="authorized tool ingest", show_default=True, help="Scope stored when a new case is created"
+)
+@click.option("--authorized", is_flag=True, help="Record the case as an authorized investigation")
+def ingest(source_file: Path, tool: str, case: str | None, scope: str, authorized: bool) -> None:
+    """Import a local Sherlock, Maigret, or Holehe report into a case file.
+
+    Reads the file only. Does not fetch URLs, spawn the other tool, or run investigate.
+    """
+    runtime = _runtime()
+    _init_store(runtime)
+    try:
+        result = ingest_file(
+            source_file,
+            tool,
+            runtime.store,
+            case=case,
+            scope=scope,
+            authorized_use=authorized,
+        )
+    except IngestError as exc:
+        raise click.ClickException(f"{exc} Nothing was imported.") from exc
+
+    action = "Created case" if result.created else "Updated case"
+    console.print(
+        f"[green]{action}[/green] {result.investigation['id']} "
+        f"[dim]target[/dim] {result.investigation['target']} "
+        f"[dim]records[/dim] {result.imported_records} "
+        f"[dim]sha256[/dim] {result.source_sha256}"
+    )
 
 
 def main() -> None:
