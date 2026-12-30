@@ -17,6 +17,7 @@ from ghost1.paths import (
     prepare_storage,
     resolve_layout,
 )
+from ghost1.runtime import build_runtime
 
 
 UNSAFE_IDS = ["../../escaped", "..", ".", "", "a/b", "a\\b", "/abs", "a\x00b"]
@@ -27,14 +28,16 @@ def test_importing_ghost1_modules_does_not_prepare_storage(tmp_path, monkeypatch
     monkeypatch.setenv("GHOST_HOME", str(home))
     import ghost1
     import ghost1.config
-    import ghost1.domain
     import ghost1.paths
+    import ghost1.runtime
+    import ghost1.store
 
     assert ghost1.__version__ == "1.0.0.dev0"
     assert not home.exists()
     assert ghost1.config is not None
-    assert ghost1.domain is not None
     assert ghost1.paths is not None
+    assert ghost1.runtime is not None
+    assert ghost1.store is not None
 
 
 def test_safe_and_unsafe_case_ids():
@@ -99,17 +102,20 @@ def test_unsupported_database_url_raises_config_error(tmp_path):
         resolve_layout({"DATABASE_URL": "postgresql://localhost/ghost", "GHOST_HOME": str(tmp_path)})
 
 
-def test_prepare_storage_sets_private_directory_modes(tmp_path):
+def test_prepare_storage_sets_private_modes(tmp_path):
     previous = os.umask(0)
     home = tmp_path / "private"
     try:
         layout = prepare_storage({"GHOST_HOME": str(home)})
+        runtime = build_runtime({"GHOST_HOME": str(home)})
+        runtime.store.init()
     finally:
         os.umask(previous)
 
     assert mode_bits(layout.home) == 0o700
     assert mode_bits(layout.data_dir) == 0o700
     assert mode_bits(layout.investigations_dir) == 0o700
+    assert mode_bits(layout.database_path) == 0o600
     assert stat.S_IMODE(layout.home.stat().st_mode) & 0o077 == 0
 
 
@@ -154,3 +160,15 @@ def test_legacy_copy_skipped_when_database_url_set(tmp_path):
     assert copied is False
     assert not dest.exists()
     assert legacy.exists()
+
+
+def test_build_runtime_loads_cwd_dotenv_without_override(tmp_path, monkeypatch):
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    (cwd / ".env").write_text("GHOST_HOME=from-dotenv\nOPENAI_MODEL=from-file\n", encoding="utf-8")
+    home = tmp_path / "explicit-home"
+    runtime = build_runtime({"GHOST_HOME": str(home)}, cwd=cwd)
+    assert runtime.layout.home == home
+    runtime_from_file = build_runtime({}, cwd=cwd)
+    assert runtime_from_file.config.openai_model == "from-file"
+    assert runtime_from_file.layout.home == (cwd / "from-dotenv").resolve()
