@@ -16,7 +16,7 @@
 
 Sherlock finds accounts. Ghost turns them into a case file you can defend.
 
-[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Coming next](#coming-next) · [Contributing](#-contributing) · [Security](SECURITY.md)
+[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Contributing](#-contributing) · [Security](SECURITY.md)
 
 ---
 
