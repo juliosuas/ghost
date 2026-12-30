@@ -140,7 +140,7 @@ class UsernameModule:
             tasks = [check_platform(name, url_tpl, status, redirects) for name, url_tpl, status, redirects in PLATFORMS]
             await asyncio.gather(*tasks)
 
-        # Also try sherlock/maigret if available
+        # Optional Sherlock expands coverage when the binary is on PATH.
         sherlock_results = await self._run_sherlock(username)
 
         return {

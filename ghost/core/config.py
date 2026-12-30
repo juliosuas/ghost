@@ -1,24 +1,23 @@
-"""Ghost configuration management.
+"""Ghost configuration.
 
-Importing this module calls :func:`ghost.core.paths.prepare_storage` as a side
-effect. That creates the private home (mode 0700) and may copy a legacy
-in-package database before anything else uses those paths.
+Importing this module does not create directories or open SQLite. Call
+:func:`ensure_storage` from the CLI, API, or doctor before using data paths.
 """
+
+from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+
 from dotenv import load_dotenv
 
-from ghost.core.paths import prepare_storage
+from ghost.core.paths import GhostLayout, prepare_storage
 
 load_dotenv()
 
 # Package root (code and templates). Writable data does not live here.
 BASE_DIR = Path(__file__).resolve().parent.parent
-_LAYOUT = prepare_storage()
-DATA_DIR = _LAYOUT.data_dir
-INVESTIGATIONS_DIR = _LAYOUT.investigations_dir
 
 # Placeholders that must never ship as a non-debug Flask secret.
 INSECURE_SECRET_DEFAULTS = frozenset(
@@ -32,6 +31,37 @@ INSECURE_SECRET_DEFAULTS = frozenset(
         "development",
     }
 )
+
+_LAYOUT: GhostLayout | None = None
+
+
+def ensure_storage() -> GhostLayout:
+    """Create the private home and copy a legacy database when allowed."""
+    global _LAYOUT
+    if _LAYOUT is None:
+        _LAYOUT = prepare_storage()
+    return _LAYOUT
+
+
+def reset_storage_cache() -> None:
+    """Drop the cached layout. Tests use this after changing GHOST_HOME."""
+    global _LAYOUT
+    _LAYOUT = None
+
+
+def current_layout() -> GhostLayout:
+    """Return the prepared layout, creating it on first use."""
+    return ensure_storage()
+
+
+def __getattr__(name: str):
+    layout_fields = {
+        "DATA_DIR": "data_dir",
+        "INVESTIGATIONS_DIR": "investigations_dir",
+    }
+    if name in layout_fields:
+        return getattr(current_layout(), layout_fields[name])
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def _env_or(name: str, default: str) -> str:
@@ -77,45 +107,41 @@ def validate_flask_runtime(cfg: "Config") -> None:
     validate_api_token(cfg.api_token)
 
 
+def _default_database_url() -> str:
+    return os.getenv("DATABASE_URL", "")
+
+
 @dataclass
 class Config:
-    """Central configuration for Ghost platform."""
+    """Central configuration for Ghost."""
 
-    # AI
-    openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
-    openai_model: str = os.getenv("OPENAI_MODEL", "gpt-4o")
+    openai_api_key: str = field(default_factory=lambda: os.getenv("OPENAI_API_KEY", ""))
+    openai_model: str = field(default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o"))
 
-    # APIs
-    hibp_api_key: str = os.getenv("HIBP_API_KEY", "")
-    shodan_api_key: str = os.getenv("SHODAN_API_KEY", "")
-    google_api_key: str = os.getenv("GOOGLE_API_KEY", "")
-    google_cx: str = os.getenv("GOOGLE_CX", "")
-    twitter_bearer_token: str = os.getenv("TWITTER_BEARER_TOKEN", "")
-    ipinfo_token: str = os.getenv("IPINFO_TOKEN", "")
-    hunter_api_key: str = os.getenv("HUNTER_API_KEY", "")
-    fullcontact_api_key: str = os.getenv("FULLCONTACT_API_KEY", "")
+    hibp_api_key: str = field(default_factory=lambda: os.getenv("HIBP_API_KEY", ""))
+    shodan_api_key: str = field(default_factory=lambda: os.getenv("SHODAN_API_KEY", ""))
+    google_api_key: str = field(default_factory=lambda: os.getenv("GOOGLE_API_KEY", ""))
+    google_cx: str = field(default_factory=lambda: os.getenv("GOOGLE_CX", ""))
+    twitter_bearer_token: str = field(default_factory=lambda: os.getenv("TWITTER_BEARER_TOKEN", ""))
+    ipinfo_token: str = field(default_factory=lambda: os.getenv("IPINFO_TOKEN", ""))
+    hunter_api_key: str = field(default_factory=lambda: os.getenv("HUNTER_API_KEY", ""))
+    fullcontact_api_key: str = field(default_factory=lambda: os.getenv("FULLCONTACT_API_KEY", ""))
 
-    # Server — bind loopback by default; do not ship 0.0.0.0 as the app default.
-    # Doctor still treats unset GHOST_HOST as CLI-only OK; Flask uses 127.0.0.1.
     host: str = field(default_factory=lambda: _env_or("GHOST_HOST", "127.0.0.1"))
     port: int = field(default_factory=lambda: int(_env_or("GHOST_PORT", "5000")))
     debug: bool = field(default_factory=lambda: os.getenv("GHOST_DEBUG", "false").lower() == "true")
     secret_key: str = field(default_factory=lambda: os.getenv("GHOST_SECRET_KEY", ""))
     api_token: str = field(default_factory=lambda: os.getenv("GHOST_API_TOKEN", ""))
 
-    # Database. DATABASE_URL wins; otherwise the file is under the resolved home.
-    database_url: str = os.getenv("DATABASE_URL", f"sqlite:///{_LAYOUT.database_path}")
+    database_url: str = field(default_factory=_default_database_url)
 
-    # Rate limiting — enforced on /api/* (except /api/health)
     rate_limit_requests: int = field(default_factory=lambda: int(_env_or("RATE_LIMIT_REQUESTS", "60")))
     rate_limit_period: int = field(default_factory=lambda: int(_env_or("RATE_LIMIT_PERIOD", "60")))
 
-    # Module toggles
     enabled_modules: list = field(
         default_factory=lambda: ["username", "email", "phone", "domain", "image", "geolocation"]
     )
 
-    # Request settings
     request_timeout: int = 30
     max_concurrent_requests: int = 20
     user_agent: str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
