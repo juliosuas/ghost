@@ -58,6 +58,9 @@ def test_json_array_is_rejected(tmp_path):
         (lambda case: case.pop("completed_at"), "completed_at"),
         (lambda case: case.__setitem__("target", 12), "target must be a string"),
         (lambda case: case.__setitem__("findings", []), "findings must be an object"),
+        (lambda case: case.__setitem__("findings", None), "findings must be an object"),
+        (lambda case: case.__setitem__("correlations", None), "correlations must be an object"),
+        (lambda case: case.__setitem__("authorized_use", "false"), "authorized_use must be a boolean"),
         (lambda case: case.__setitem__("risk_score", "high"), "risk_score must be a number"),
         (
             lambda case: case["findings"].__setitem__("username", {"profiles": ["nope"]}),

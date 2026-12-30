@@ -112,9 +112,10 @@ def case_shape_error(data: object) -> str | None:
     if isinstance(risk, bool) or not isinstance(risk, (int, float)):
         return "risk_score must be a number"
 
+    if "authorized_use" in data and not isinstance(data["authorized_use"], bool):
+        return "authorized_use must be a boolean"
+
     findings = data.get("findings", {})
-    if findings is None:
-        findings = {}
     if not isinstance(findings, dict):
         return "findings must be an object"
     for module_name, payload in findings.items():
@@ -134,8 +135,6 @@ def case_shape_error(data: object) -> str | None:
             return "findings.email.breaches.breaches must be a list of objects"
 
     correlations = data.get("correlations", {})
-    if correlations is None:
-        correlations = {}
     if not isinstance(correlations, dict):
         return "correlations must be an object"
     for key in ("identities", "locations"):
