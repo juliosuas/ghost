@@ -14,7 +14,7 @@ from ghost.core.config import (
 )
 from ghost.core.doctor import has_error, run_doctor_checks
 from ghost.core.investigator import Investigation
-from ghost.backend.db import save_investigation
+from ghost.backend.store import open_store
 from ghost.backend import server as server_mod
 
 _TEST_API_TOKEN = "test-api-token-not-for-production"
@@ -23,10 +23,10 @@ _TEST_API_TOKEN = "test-api-token-not-for-production"
 @pytest.fixture(autouse=True)
 def _setup_test_db(tmp_path, monkeypatch):
     test_db = tmp_path / "test_ghost.db"
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", test_db)
-    from ghost.backend.db import init_db
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{test_db}")
+    from ghost.backend.store import open_store
 
-    init_db()
+    open_store()
     server_mod.reset_rate_limiter()
 
 
@@ -107,7 +107,7 @@ class TestApiTokenAndCors:
 
     def test_get_investigation_unauthorized_without_token(self, api_client):
         inv = Investigation("johndoe", "username")
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
         response = api_client.get(f"/api/investigation/{inv.id}")
         assert response.status_code == 401
 
@@ -159,7 +159,7 @@ class TestApiTokenAndCors:
 
     def test_investigation_pii_requires_token(self, api_client):
         inv = Investigation("secret-target", "email", scope="self-audit", authorized_use=True)
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
 
         denied = api_client.get(f"/api/investigation/{inv.id}")
         assert denied.status_code == 401
@@ -173,7 +173,7 @@ class TestApiTokenAndCors:
 
     def test_graph_requires_token(self, api_client):
         inv = Investigation("graphtarget", "username")
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
         denied = api_client.get(f"/api/investigation/{inv.id}/graph")
         assert denied.status_code == 401
 

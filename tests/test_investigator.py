@@ -11,14 +11,7 @@ from ghost.core.investigator import (
     _detect_input_type,
     INPUT_TYPE_MODULES,
 )
-from ghost.backend.db import (
-    init_db,
-    save_investigation,
-    get_investigation,
-    list_investigations,
-    get_graph_data,
-    delete_investigation,
-)
+from ghost.backend.store import open_store
 
 
 # ── Input detection ─────────────────────────────────────────────────
@@ -109,8 +102,8 @@ class TestModuleRouting:
 def _setup_test_db(tmp_path, monkeypatch):
     """Use a temporary database for each test."""
     test_db = tmp_path / "test_ghost.db"
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", test_db)
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{test_db}")
+    open_store()
 
 
 class TestDatabase:
@@ -129,9 +122,9 @@ class TestDatabase:
                 "found_count": 2,
             }
         }
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
 
-        loaded = get_investigation(inv.id)
+        loaded = open_store().get(inv.id)
         assert loaded is not None
         assert loaded["target"] == "johndoe"
         assert loaded["authorized_use"] is False
@@ -140,26 +133,26 @@ class TestDatabase:
         assert "username" in loaded["findings"]
         assert loaded["findings"]["username"]["found_count"] == 2
 
-    def test_list_investigations(self):
+    def test_list(self):
         for i in range(3):
             inv = Investigation(f"target{i}", "username", scope="client-owned audit", authorized_use=True)
-            save_investigation(inv.to_dict())
-        results = list_investigations()
+            open_store().save(inv.to_dict())
+        results = open_store().list()
         assert len(results) == 3
         assert results[0]["scope"] == "client-owned audit"
         assert results[0]["authorized_use"] is True
 
     def test_get_nonexistent(self):
-        assert get_investigation("nonexistent-id") is None
+        assert open_store().get("nonexistent-id") is None
 
     def test_delete(self):
         inv = Investigation("todelete", "username")
-        save_investigation(inv.to_dict())
-        assert delete_investigation(inv.id) is True
-        assert get_investigation(inv.id) is None
+        open_store().save(inv.to_dict())
+        assert open_store().delete(inv.id) is True
+        assert open_store().get(inv.id) is None
 
     def test_delete_nonexistent(self):
-        assert delete_investigation("nope") is False
+        assert open_store().delete("nope") is False
 
     def test_graph_data(self):
         inv = Investigation("graphtest", "username")
@@ -170,8 +163,8 @@ class TestDatabase:
                 ]
             }
         }
-        save_investigation(inv.to_dict())
-        graph = get_graph_data(inv.id)
+        open_store().save(inv.to_dict())
+        graph = open_store().graph(inv.id)
         assert graph is not None
         assert "nodes" in graph
         assert "links" in graph
@@ -179,7 +172,7 @@ class TestDatabase:
         assert len(graph["nodes"]) >= 1
 
     def test_graph_nonexistent(self):
-        assert get_graph_data("nope") is None
+        assert open_store().graph("nope") is None
 
     def test_entities_stored(self):
         inv = Investigation("entitytest", "email")
@@ -197,9 +190,9 @@ class TestDatabase:
             "identities": [{"type": "email", "value": "test@example.com", "confidence": 0.9}],
             "locations": [{"value": "New York", "source": "email"}],
         }
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
 
-        loaded = get_investigation(inv.id)
+        loaded = open_store().get(inv.id)
         assert len(loaded["entities"]) > 0
         types = {e["entity_type"] for e in loaded["entities"]}
         assert "target" in types
@@ -210,20 +203,20 @@ class TestDatabase:
 
 class TestDatabaseConfiguration:
     def test_sqlite_database_url_resolves_absolute_path(self, tmp_path):
-        from ghost.backend.db import resolve_database_path
+        from ghost.backend.store import resolve_database_path
 
         db_path = tmp_path / "ghost-v2.db"
         assert resolve_database_path(f"sqlite:///{db_path}") == db_path
 
     def test_plain_relative_database_path_resolves_under_data_dir(self):
-        from ghost.backend.db import resolve_database_path
+        from ghost.backend.store import resolve_database_path
         from ghost.core.config import DATA_DIR
 
         assert resolve_database_path("ghost-local.db") == DATA_DIR / "ghost-local.db"
         assert resolve_database_path("sqlite:///ghost-local.db") == DATA_DIR / "ghost-local.db"
 
     def test_unsupported_database_scheme_is_explicit(self):
-        from ghost.backend.db import resolve_database_path
+        from ghost.backend.store import resolve_database_path
 
         with pytest.raises(ValueError, match="Unsupported DATABASE_URL scheme"):
             resolve_database_path("postgresql://user:pass@localhost/ghost")
@@ -400,7 +393,7 @@ class TestCliCaseCommands:
 
         inv = Investigation("johndoe", "username", scope="self-audit", authorized_use=True)
         inv.risk_score = 0.25
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
 
         result = CliRunner().invoke(cli, ["list", "--json"])
 
@@ -416,7 +409,7 @@ class TestCliCaseCommands:
 
         inv = Investigation("janedoe", "username", scope="consented demo", authorized_use=True)
         inv.summary = "Found public profiles."
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
 
         result = CliRunner().invoke(cli, ["show", inv.id[:8], "--json"])
 
@@ -431,7 +424,7 @@ class TestCliCaseCommands:
 
         inv = Investigation("exportme", "username", scope="client-owned audit", authorized_use=True)
         inv.summary = "Portable case."
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
         output = tmp_path / "case.json"
 
         result = CliRunner().invoke(cli, ["export", inv.id[:8], "--output", str(output)])
@@ -450,7 +443,7 @@ class TestCliCaseCommands:
         case_file = tmp_path / "case.json"
         case_file.write_text(json.dumps(inv.to_dict()), encoding="utf-8")
 
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
         result = CliRunner().invoke(cli, ["import", str(case_file)])
 
         assert result.exit_code != 0
@@ -461,7 +454,7 @@ class TestCliCaseCommands:
         from ghost.ui.cli import cli
 
         inv = Investigation("old-target", "username")
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
         exported = inv.to_dict()
         exported["target"] = "new-target"
         exported["summary"] = "Replaced case."
@@ -471,7 +464,7 @@ class TestCliCaseCommands:
         result = CliRunner().invoke(cli, ["import", str(case_file), "--replace"])
 
         assert result.exit_code == 0
-        loaded = get_investigation(inv.id)
+        loaded = open_store().get(inv.id)
         assert loaded["target"] == "new-target"
         assert loaded["summary"] == "Replaced case."
 
@@ -480,12 +473,12 @@ class TestCliCaseCommands:
         from ghost.ui.cli import cli
 
         inv = Investigation("deleteme", "username")
-        save_investigation(inv.to_dict())
+        open_store().save(inv.to_dict())
 
         result = CliRunner().invoke(cli, ["delete", inv.id[:8], "--yes"])
 
         assert result.exit_code == 0
-        assert get_investigation(inv.id) is None
+        assert open_store().get(inv.id) is None
 
 
 # ── GhostInvestigator (mocked modules) ─────────────────────────────

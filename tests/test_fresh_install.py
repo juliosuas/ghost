@@ -12,7 +12,7 @@ SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "sample-username-cas
 
 def _fresh_db(tmp_path, monkeypatch):
     db_path = tmp_path / "fresh" / "ghost.db"
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", db_path)
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path}")
     assert not db_path.exists()
     return db_path
 

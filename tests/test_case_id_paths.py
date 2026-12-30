@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db, save_investigation
+from ghost.backend.store import open_store
 from ghost.core.investigator import GhostInvestigator
 from ghost.core.paths import is_safe_case_id
 from ghost.ui.cli import cli
@@ -20,8 +20,8 @@ UNSAFE_IDS = ["../../escaped", "../../../escaped/nested", "..", ".", "", "a/b", 
 @pytest.fixture(autouse=True)
 def _isolated_home(tmp_path, monkeypatch):
     monkeypatch.setenv("GHOST_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", tmp_path / "home" / "data" / "ghost.db")
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'home' / 'data' / 'ghost.db'}")
+    open_store()
 
 
 def _case(case_id):
@@ -47,7 +47,7 @@ def test_import_rejects_unsafe_id(tmp_path, bad_id):
 
     assert result.exit_code != 0
     assert "Nothing was imported" in result.output
-    assert get_investigation(bad_id) is None
+    assert open_store().get(bad_id) is None
 
 
 def test_import_accepts_sample_id(tmp_path):
@@ -61,7 +61,7 @@ def test_import_accepts_sample_id(tmp_path):
 
 def test_default_export_refuses_stored_unsafe_id(tmp_path, monkeypatch):
     # Simulate a case stored before the import check existed.
-    save_investigation(_case("../../escaped"))
+    open_store().save(_case("../../escaped"))
     cwd = tmp_path / "cwd" / "deep"
     cwd.mkdir(parents=True)
     monkeypatch.chdir(cwd)
@@ -75,7 +75,7 @@ def test_default_export_refuses_stored_unsafe_id(tmp_path, monkeypatch):
 
 
 def test_export_with_explicit_output_still_works_for_stored_unsafe_id(tmp_path):
-    save_investigation(_case("../../escaped"))
+    open_store().save(_case("../../escaped"))
     output = tmp_path / "chosen.json"
 
     result = CliRunner().invoke(cli, ["export", "../../escaped", "--output", str(output)])
@@ -85,7 +85,7 @@ def test_export_with_explicit_output_still_works_for_stored_unsafe_id(tmp_path):
 
 
 def test_default_export_of_sample_case(tmp_path, monkeypatch):
-    save_investigation(_case("a1b2c3d4-e5f6-4789-8abc-def012345678"))
+    open_store().save(_case("a1b2c3d4-e5f6-4789-8abc-def012345678"))
     monkeypatch.chdir(tmp_path)
 
     result = CliRunner().invoke(cli, ["export", "a1b2c3d4"])

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db
+from ghost.backend.store import open_store
 from ghost.core.report_generator import ReportGenerator
 from ghost.ui.cli import cli
 
@@ -18,8 +18,8 @@ SAMPLE_CASE = EXAMPLES / "sample-username-case.json"
 def _setup_test_db(tmp_path, monkeypatch):
     """Point Ghost at a throwaway SQLite file for each test."""
     test_db = tmp_path / "test_ghost.db"
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", test_db)
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{test_db}")
+    open_store()
 
 
 def test_sample_username_case_is_importable():
@@ -34,7 +34,7 @@ def test_sample_username_case_is_importable():
     result = CliRunner().invoke(cli, ["import", str(SAMPLE_CASE)])
     assert result.exit_code == 0, result.output
 
-    loaded = get_investigation(data["id"])
+    loaded = open_store().get(data["id"])
     assert loaded is not None
     assert loaded["scope"] == "authorized self-audit demo"
     assert loaded["findings"]["username"]["platforms_checked"] == 70

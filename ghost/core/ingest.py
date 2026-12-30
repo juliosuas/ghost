@@ -60,13 +60,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ghost.backend.db import (
-    get_investigation,
-    init_db,
-    list_investigations,
-    save_ingest_into_investigation,
-    save_investigation,
-)
+from ghost.backend.store import open_store
 
 MAX_INGEST_BYTES = 50 * 1024 * 1024
 PROVENANCE_KEYS = ("tool", "tool_version", "ingested_at", "source_sha256", "url")
@@ -166,8 +160,8 @@ def ingest_file(
         for record in parsed["records"]
     ]
 
-    init_db()
-    existing, created_target = _resolve_case(case) if case is not None else (None, None)
+    store = open_store()
+    existing, created_target = _resolve_case(store, case) if case is not None else (None, None)
     if existing is None and created_target is None:
         subject = parsed["subject"]
         if not subject:
@@ -199,7 +193,7 @@ def ingest_file(
             "correlations": {},
         }
         try:
-            save_investigation(payload)
+            store.save(payload)
         except IngestError:
             raise
         except Exception as exc:
@@ -216,7 +210,7 @@ def ingest_file(
             raise IngestError("Existing ingest findings are not a record list; refusing to import")
         merged_records.extend(records)
         try:
-            save_ingest_into_investigation(
+            store.save_ingest(
                 investigation_id,
                 {"records": merged_records},
                 completed_at=moment.isoformat(),
@@ -228,7 +222,7 @@ def ingest_file(
             raise IngestError("Database write failed; import rolled back") from exc
         created = False
 
-    stored = get_investigation(investigation_id)
+    stored = store.get(investigation_id)
     if stored is None:
         raise IngestError("Database write failed; import rolled back")
     return IngestResult(stored, len(records), digest, created)
@@ -292,22 +286,22 @@ def _stamp_record(record: dict, *, tool: str, digest: str, ingested_at: datetime
     return stamped
 
 
-def _resolve_case(case: str) -> tuple[dict | None, str | None]:
+def _resolve_case(store, case: str) -> tuple[dict | None, str | None]:
     """Return (existing investigation, new target name).
 
     Order: exact id, unique id prefix, unique target name. No match means the
     value is a new case name. Ambiguous matches raise.
     """
-    exact = get_investigation(case)
+    exact = store.get(case)
     if exact is not None:
         return exact, None
 
-    summaries = _all_summaries()
+    summaries = _all_summaries(store)
     prefix_hits = [item for item in summaries if item.get("id", "").startswith(case)]
     if len(prefix_hits) > 1:
         raise IngestError(f"Case prefix {case!r} is ambiguous ({len(prefix_hits)} investigations)")
     if len(prefix_hits) == 1:
-        found = get_investigation(prefix_hits[0]["id"])
+        found = store.get(prefix_hits[0]["id"])
         if found is None:
             raise IngestError(f"Case {case!r} disappeared during ingest; nothing was written")
         return found, None
@@ -316,18 +310,18 @@ def _resolve_case(case: str) -> tuple[dict | None, str | None]:
     if len(name_hits) > 1:
         raise IngestError(f"Case name {case!r} matches {len(name_hits)} investigations")
     if len(name_hits) == 1:
-        found = get_investigation(name_hits[0]["id"])
+        found = store.get(name_hits[0]["id"])
         if found is None:
             raise IngestError(f"Case {case!r} disappeared during ingest; nothing was written")
         return found, None
     return None, case
 
 
-def _all_summaries() -> list[dict]:
+def _all_summaries(store) -> list[dict]:
     rows: list[dict] = []
     offset = 0
     while True:
-        batch = list_investigations(limit=_PAGE_SIZE, offset=offset)
+        batch = store.list(limit=_PAGE_SIZE, offset=offset)
         if not batch:
             break
         rows.extend(batch)
