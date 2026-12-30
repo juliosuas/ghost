@@ -142,7 +142,7 @@ def doctor(as_json):
       GHOST_SECRET_KEY  missing or equal to ghost-dev-key / example placeholders
       GHOST_HOST        set to anything other than 127.0.0.1 or localhost
                         (unset is OK for CLI-only; 0.0.0.0 / public binds fail)
-      GHOST_API_TOKEN   empty (API readiness; Flask token auth is not wired yet)
+      GHOST_API_TOKEN   empty (API readiness; send Authorization Bearer or X-Ghost-Token)
 
     These gates do not block CLI-only `investigate --authorized --no-ai`,
     which never starts Flask.
@@ -296,7 +296,9 @@ def import_case(case_file, replace):
     if existing and not replace:
         raise click.ClickException(f"Case {case.id} already exists. Re-run with --replace to overwrite it.")
 
-    save_investigation(case_data)
+    stored = case.to_dict()
+    stored["id"] = case_data["id"]
+    save_investigation(stored)
     console.print(f"[green]Imported case[/green] {case.id} [dim]from[/dim] {case_file}")
 
 
