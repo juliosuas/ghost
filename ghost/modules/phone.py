@@ -1,23 +1,24 @@
 """Phone number OSINT — carrier lookup, location, social media association."""
 
 import asyncio
-import aiohttp
 from typing import Any
 
 import phonenumbers
 from phonenumbers import carrier as pn_carrier, geocoder, timezone as pn_timezone
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class PhoneModule:
+class PhoneCollector(BaseCollector):
     """Phone number intelligence gathering."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "phone"
 
-    async def run(self, target: str, input_type: str = "phone") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "phone") -> dict[str, Any]:
         """Run all phone number OSINT checks."""
         results = await asyncio.gather(
             self._parse_and_validate(target),
@@ -99,7 +100,7 @@ class PhoneModule:
 
         # Check public spam lookup APIs
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 # NumVerify API (free tier)
                 cleaned = number.replace("+", "").replace(" ", "").replace("-", "")
                 url = f"http://apilayer.net/api/validate?access_key=free&number={cleaned}"
@@ -139,7 +140,7 @@ class PhoneModule:
             ("Signal", None),  # Signal doesn't have public lookup
         ]
 
-        async with aiohttp.ClientSession(timeout=self.timeout) as session:
+        async with self.session() as session:
             for service, url in services_to_check:
                 if url is None:
                     continue
@@ -158,3 +159,9 @@ class PhoneModule:
                     pass
 
         return {"linked_accounts": linked_accounts, "count": len(linked_accounts)}
+
+    async def collect(self, target: str, input_type: str = "phone") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

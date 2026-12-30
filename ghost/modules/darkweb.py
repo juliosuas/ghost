@@ -1,20 +1,21 @@
 """Dark web monitoring — Ahmia search, breach databases, paste sites."""
 
 import asyncio
-import aiohttp
 from typing import Any
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class DarkWebModule:
+class DarkWebCollector(BaseCollector):
     """Dark web and underground intelligence gathering."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "darkweb"
 
-    async def run(self, target: str, input_type: str = "username") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "username") -> dict[str, Any]:
         """Run dark web monitoring checks."""
         results = await asyncio.gather(
             self._search_ahmia(target),
@@ -34,7 +35,7 @@ class DarkWebModule:
     async def _search_ahmia(self, query: str) -> dict:
         """Search Ahmia.fi — clearnet search engine for Tor hidden services."""
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://ahmia.fi/search/?q={query}"
                 headers = {"User-Agent": self.config.user_agent}
                 async with session.get(url, headers=headers) as resp:
@@ -69,7 +70,7 @@ class DarkWebModule:
         # HIBP check
         if self.config.has_api_key("hibp_api_key"):
             try:
-                async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with self.session() as session:
                     # Check breaches
                     if "@" in target:
                         url = f"https://haveibeenpwned.com/api/v3/breachedaccount/{target}"
@@ -136,7 +137,7 @@ class DarkWebModule:
 
         # Use Google Custom Search if available
         if self.config.has_api_key("google_api_key") and self.config.has_api_key("google_cx"):
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 for name, query in paste_searches:
                     try:
                         url = (
@@ -169,3 +170,9 @@ class DarkWebModule:
             "available": False,
             "note": "DeHashed integration requires API credentials",
         }
+
+    async def collect(self, target: str, input_type: str = "darkweb") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

@@ -5,18 +5,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from ghost.core.config import config
+from ghost.core.config import Config, config
 from ghost.core.models import Case
 from ghost.core.correlator import Correlator
 from ghost.core.report_generator import ReportGenerator
-from ghost.modules.username import UsernameModule
-from ghost.modules.email import EmailModule
-from ghost.modules.phone import PhoneModule
-from ghost.modules.social import SocialModule
-from ghost.modules.domain import DomainModule
-from ghost.modules.image import ImageModule
-from ghost.modules.darkweb import DarkWebModule
-from ghost.modules.geolocation import GeolocationModule
+from ghost.modules.registry import build_collectors
 from ghost.ai.analyzer import AIAnalyzer
 from ghost.ai.summarizer import Summarizer
 
@@ -93,18 +86,9 @@ class Investigation:
 class GhostInvestigator:
     """Main investigation orchestrator."""
 
-    def __init__(self, config_override=None):
+    def __init__(self, config_override: Config | None = None, collectors=None):
         self.config = config_override or config
-        self._modules = {
-            "username": UsernameModule(self.config),
-            "email": EmailModule(self.config),
-            "phone": PhoneModule(self.config),
-            "social": SocialModule(self.config),
-            "domain": DomainModule(self.config),
-            "image": ImageModule(self.config),
-            "darkweb": DarkWebModule(self.config),
-            "geolocation": GeolocationModule(self.config),
-        }
+        self._modules = collectors or build_collectors(self.config)
         self.correlator = Correlator(self.config)
         self.analyzer = AIAnalyzer(self.config)
         self.summarizer = Summarizer(self.config)
@@ -196,8 +180,8 @@ class GhostInvestigator:
         self._report_progress(name, "running", f"Scanning {name}")
         try:
             module = self._modules[name]
-            result = await module.run(target, input_type)
-            investigation.findings[name] = result
+            result = await module.collect(target, input_type)
+            investigation.findings[name] = result.as_finding()
             self._report_progress(name, "done", f"{name} complete")
         except Exception as e:
             investigation.errors.append(f"{name}: {e}")

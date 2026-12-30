@@ -5,20 +5,21 @@ import ssl
 import socket
 from typing import Any
 
-import aiohttp
 import dns.resolver
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class DomainModule:
+class DomainCollector(BaseCollector):
     """Comprehensive domain intelligence gathering."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "domain"
 
-    async def run(self, target: str, input_type: str = "domain") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "domain") -> dict[str, Any]:
         """Run all domain OSINT checks."""
         domain = target.strip().lower()
         domain = domain.replace("http://", "").replace("https://", "").split("/")[0]
@@ -84,7 +85,7 @@ class DomainModule:
 
         # crt.sh - Certificate Transparency logs
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://crt.sh/?q=%.{domain}&output=json"
                 async with session.get(url) as resp:
                     if resp.status == 200:
@@ -155,7 +156,7 @@ class DomainModule:
         }
 
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://{domain}"
                 headers = {"User-Agent": self.config.user_agent}
                 async with session.get(url, headers=headers, allow_redirects=True) as resp:
@@ -266,7 +267,7 @@ class DomainModule:
     async def _wayback_history(self, domain: str) -> dict:
         """Check Wayback Machine history."""
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 # Get availability
                 url = f"https://archive.org/wayback/available?url={domain}"
                 async with session.get(url) as resp:
@@ -291,3 +292,9 @@ class DomainModule:
                 }
         except Exception as e:
             return {"error": str(e)}
+
+    async def collect(self, target: str, input_type: str = "domain") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

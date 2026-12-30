@@ -2,20 +2,21 @@
 
 import asyncio
 import socket
-import aiohttp
 from typing import Any
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class GeolocationModule:
+class GeolocationCollector(BaseCollector):
     """Geolocation and IP intelligence."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "geolocation"
 
-    async def run(self, target: str, input_type: str = "domain") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "domain") -> dict[str, Any]:
         """Run geolocation intelligence gathering."""
         # Resolve domain to IP if needed
         ip = await self._resolve_to_ip(target)
@@ -56,7 +57,7 @@ class GeolocationModule:
         # IPInfo.io
         if self.config.has_api_key("ipinfo_token"):
             try:
-                async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with self.session() as session:
                     url = f"https://ipinfo.io/{ip}?token={self.config.ipinfo_token}"
                     async with session.get(url) as resp:
                         if resp.status == 200:
@@ -77,7 +78,7 @@ class GeolocationModule:
 
         # Free fallback: ip-api.com
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"http://ip-api.com/json/{ip}?fields=status,message,continent,country,countryCode,region,regionName,city,zip,lat,lon,timezone,isp,org,as,asname,mobile,proxy,hosting,query"
                 async with session.get(url) as resp:
                     if resp.status == 200:
@@ -127,7 +128,7 @@ class GeolocationModule:
             return {"available": False, "note": "Shodan API key not configured"}
 
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://api.shodan.io/shodan/host/{ip}?key={self.config.shodan_api_key}"
                 async with session.get(url) as resp:
                     if resp.status == 200:
@@ -156,3 +157,9 @@ class GeolocationModule:
                     return {"available": True, "error": f"Status {resp.status}"}
         except Exception as e:
             return {"available": False, "error": str(e)}
+
+    async def collect(self, target: str, input_type: str = "geolocation") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

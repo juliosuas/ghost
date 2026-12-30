@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from ghost.core.config import Config
-from ghost.modules.username import UsernameModule, PLATFORMS
+from ghost.modules.username import UsernameCollector, PLATFORMS
 
 
 class TestUsernameModule:
@@ -41,10 +41,10 @@ class TestUsernameModule:
     def test_module_init(self):
         """Module initializes correctly with config."""
         cfg = self._make_config()
-        module = UsernameModule(cfg)
+        module = UsernameCollector(cfg)
         assert module.config is cfg
 
-    @patch("ghost.modules.username.aiohttp.ClientSession")
+    @patch("ghost.modules.base.aiohttp.ClientSession")
     async def test_run_returns_expected_structure(self, mock_session_cls):
         """The run method should return a dict with expected keys."""
         # Mock all HTTP requests to return 404 (not found)
@@ -60,12 +60,12 @@ class TestUsernameModule:
         mock_session_cls.return_value = mock_session
 
         cfg = self._make_config()
-        module = UsernameModule(cfg)
+        module = UsernameCollector(cfg)
 
         # Mock sherlock to not be found
         with patch.object(module, "_run_sherlock", new_callable=AsyncMock) as mock_sherlock:
             mock_sherlock.return_value = {"available": False, "note": "not installed"}
-            result = await module.run("testuser123xyz")
+            result = (await module.collect("testuser123xyz", "username")).as_finding()
 
         assert "username" in result
         assert result["username"] == "testuser123xyz"
@@ -86,7 +86,7 @@ class TestUsernameModule:
         """Sherlock fallback when not installed."""
         mock_exec.side_effect = FileNotFoundError()
         cfg = self._make_config()
-        module = UsernameModule(cfg)
+        module = UsernameCollector(cfg)
         result = await module._run_sherlock("testuser")
         assert result["available"] is False
 

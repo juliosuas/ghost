@@ -6,19 +6,20 @@ import io
 from pathlib import Path
 from typing import Any
 
-import aiohttp
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class ImageModule:
+class ImageCollector(BaseCollector):
     """Image intelligence gathering."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "image"
 
-    async def run(self, target: str, input_type: str = "image") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "image") -> dict[str, Any]:
         """Analyze an image file or URL."""
         image_data = await self._load_image(target)
         if not image_data:
@@ -49,7 +50,7 @@ class ImageModule:
         """Load image from file path or URL."""
         if target.startswith(("http://", "https://")):
             try:
-                async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with self.session() as session:
                     async with session.get(target) as resp:
                         if resp.status == 200:
                             return await resp.read()
@@ -119,7 +120,7 @@ class ImageModule:
         if self.config.has_api_key("google_api_key") and self.config.has_api_key("google_cx"):
             if target.startswith("http"):
                 try:
-                    async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                    async with self.session() as session:
                         url = (
                             f"https://www.googleapis.com/customsearch/v1"
                             f"?key={self.config.google_api_key}"
@@ -231,3 +232,9 @@ class ImageModule:
         if ref in ("S", "W"):
             decimal = -decimal
         return decimal
+
+    async def collect(self, target: str, input_type: str = "image") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

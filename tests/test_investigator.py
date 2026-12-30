@@ -485,81 +485,41 @@ class TestCliCaseCommands:
 
 
 class TestGhostInvestigator:
-    @patch("ghost.core.investigator.UsernameModule")
-    @patch("ghost.core.investigator.EmailModule")
-    @patch("ghost.core.investigator.PhoneModule")
-    @patch("ghost.core.investigator.SocialModule")
-    @patch("ghost.core.investigator.DomainModule")
-    @patch("ghost.core.investigator.ImageModule")
-    @patch("ghost.core.investigator.DarkWebModule")
-    @patch("ghost.core.investigator.GeolocationModule")
-    @patch("ghost.core.investigator.Correlator")
-    @patch("ghost.core.investigator.AIAnalyzer")
-    @patch("ghost.core.investigator.Summarizer")
-    def test_investigate_username(
-        self,
-        MockSummarizer,
-        MockAnalyzer,
-        MockCorrelator,
-        MockGeo,
-        MockDarkweb,
-        MockImage,
-        MockDomain,
-        MockSocial,
-        MockPhone,
-        MockEmail,
-        MockUsername,
-    ):
-        # Set up mocks
-        mock_username = MagicMock()
-        mock_username.run = AsyncMock(
-            return_value={
-                "username": "johndoe",
-                "profiles": [{"platform": "GitHub", "url": "https://github.com/johndoe", "status": "found"}],
-                "found_count": 1,
-            }
+    def test_investigate_username(self):
+        from ghost.modules.base import CollectorResult
+
+        def collector(name, payload):
+            item = MagicMock()
+            item.name = name
+            item.collect = AsyncMock(return_value=CollectorResult(name=name, data=payload))
+            return item
+
+        collectors = {
+            "username": collector(
+                "username",
+                {
+                    "username": "johndoe",
+                    "profiles": [{"platform": "GitHub", "url": "https://github.com/johndoe", "status": "found"}],
+                    "found_count": 1,
+                },
+            ),
+            "email": collector("email", {}),
+            "phone": collector("phone", {}),
+            "social": collector("social", {"profiles": [], "total_found": 0}),
+            "domain": collector("domain", {}),
+            "image": collector("image", {}),
+            "darkweb": collector("darkweb", {"results": []}),
+            "geolocation": collector("geolocation", {}),
+        }
+        investigator = GhostInvestigator(collectors=collectors)
+        investigator.correlator.correlate = AsyncMock(
+            return_value={"identities": [], "connections": [], "timeline": [], "locations": []}
         )
-        MockUsername.return_value = mock_username
-
-        mock_social = MagicMock()
-        mock_social.run = AsyncMock(return_value={"profiles": [], "total_found": 0})
-        MockSocial.return_value = mock_social
-
-        mock_darkweb = MagicMock()
-        mock_darkweb.run = AsyncMock(return_value={"results": []})
-        MockDarkweb.return_value = mock_darkweb
-
-        # Other modules (not called for username type)
-        for Mock in (MockEmail, MockPhone, MockDomain, MockImage, MockGeo):
-            m = MagicMock()
-            m.run = AsyncMock(return_value={})
-            Mock.return_value = m
-
-        mock_correlator = MagicMock()
-        mock_correlator.correlate = AsyncMock(
-            return_value={
-                "identities": [],
-                "connections": [],
-                "timeline": [],
-                "locations": [],
-            }
+        investigator.analyzer.analyze = AsyncMock(
+            return_value={"risk_score": 0.3, "risk_assessment": {"risk_level": "low"}}
         )
-        MockCorrelator.return_value = mock_correlator
+        investigator.summarizer.summarize = AsyncMock(return_value="Test investigation summary.")
 
-        mock_analyzer = MagicMock()
-        mock_analyzer.analyze = AsyncMock(
-            return_value={
-                "risk_score": 0.3,
-                "risk_assessment": {"risk_level": "low"},
-            }
-        )
-        MockAnalyzer.return_value = mock_analyzer
-
-        mock_summarizer = MagicMock()
-        mock_summarizer.summarize = AsyncMock(return_value="Test investigation summary.")
-        MockSummarizer.return_value = mock_summarizer
-
-        investigator = GhostInvestigator()
         result = asyncio.run(investigator.investigate_async("johndoe", "username"))
 
         assert result.status == "completed"
@@ -568,9 +528,9 @@ class TestGhostInvestigator:
         assert "social" not in result.findings
         assert "darkweb" not in result.findings
         assert result.summary == "Test investigation summary."
-        mock_username.run.assert_called_once()
-        mock_social.run.assert_not_called()
-        mock_darkweb.run.assert_not_called()
+        collectors["username"].collect.assert_called_once()
+        collectors["social"].collect.assert_not_called()
+        collectors["darkweb"].collect.assert_not_called()
 
     def test_progress_callback(self):
         events = []
