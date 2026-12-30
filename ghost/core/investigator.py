@@ -1,21 +1,19 @@
-"""Main GhostInvestigator — orchestrates all OSINT modules and AI analysis."""
+"""Investigation engine for Ghost case files."""
+
+from __future__ import annotations
 
 import asyncio
 import uuid
 from datetime import datetime, timezone
-from typing import Optional
 
-from ghost.core.config import Config, config
-from ghost.core.models import Case
-from ghost.core.correlator import Correlator
-from ghost.core.report_generator import ReportGenerator
-from ghost.modules.registry import build_collectors
 from ghost.ai.analyzer import AIAnalyzer
 from ghost.ai.summarizer import Summarizer
+from ghost.core.config import Config, config
+from ghost.core.correlator import Correlator
+from ghost.core.models import Case
+from ghost.core.report_generator import ReportGenerator
+from ghost.modules.registry import build_collectors
 
-
-# Opt-in collectors. Still registered on GhostInvestigator, but they are not
-# part of default input-type routing or Config.enabled_modules.
 EXPERIMENTAL_MODULES = frozenset({"social", "darkweb"})
 
 INPUT_TYPE_MODULES = {
@@ -42,11 +40,7 @@ def _detect_input_type(target: str) -> str:
 
 
 class Investigation:
-    """Represents a single investigation with all collected data.
-
-    Ghost 1.0 keeps this name for the Python API. ``Case`` in
-    ``ghost.core.models`` is the typed import and storage shape.
-    """
+    """In-memory investigation. Serializes through Case."""
 
     def __init__(self, target: str, input_type: str, scope: str = "", authorized_use: bool = False):
         self.id = str(uuid.uuid4())
@@ -55,7 +49,7 @@ class Investigation:
         self.scope = scope
         self.authorized_use = authorized_use
         self.started_at = datetime.now(timezone.utc)
-        self.completed_at: Optional[datetime] = None
+        self.completed_at: datetime | None = None
         self.status = "pending"
         self.findings: dict = {}
         self.correlations: dict = {}
@@ -84,11 +78,17 @@ class Investigation:
 
 
 class GhostInvestigator:
-    """Main investigation orchestrator."""
+    """Runs collectors, correlation, analysis, and summary for one case."""
 
-    def __init__(self, config_override: Config | None = None, collectors=None, store=None, report_generator=None):
+    def __init__(
+        self,
+        config_override: Config | None = None,
+        collectors=None,
+        store=None,
+        report_generator: ReportGenerator | None = None,
+    ):
         self.config = config_override or config
-        self._modules = collectors or build_collectors(self.config)
+        self.collectors = collectors or build_collectors(self.config)
         self.correlator = Correlator(self.config)
         self.analyzer = AIAnalyzer(self.config)
         self.summarizer = Summarizer(self.config)
@@ -103,92 +103,82 @@ class GhostInvestigator:
         if self._progress_callback:
             self._progress_callback(module, status, detail)
 
+    def selected_collectors(self, input_type: str, modules: list | None) -> list[str]:
+        if modules:
+            return [name.strip() for name in modules if isinstance(name, str) and name.strip() in self.collectors]
+        return [name for name in INPUT_TYPE_MODULES.get(input_type, []) if name in self.config.enabled_modules]
+
     def investigate(
         self,
         target: str,
         input_type: str = "auto",
-        modules: Optional[list] = None,
+        modules: list | None = None,
         scope: str = "",
         authorized_use: bool = False,
     ) -> Investigation:
-        """Run a full investigation synchronously."""
         return asyncio.run(self.investigate_async(target, input_type, modules, scope, authorized_use))
 
     async def investigate_async(
         self,
         target: str,
         input_type: str = "auto",
-        modules: Optional[list] = None,
+        modules: list | None = None,
         scope: str = "",
         authorized_use: bool = False,
     ) -> Investigation:
-        """Run a full investigation asynchronously."""
         if input_type == "auto":
             input_type = _detect_input_type(target)
 
         investigation = Investigation(target, input_type, scope=scope, authorized_use=authorized_use)
         investigation.status = "running"
+        names = self.selected_collectors(input_type, modules)
 
-        # Default routing respects enabled_modules. An explicit module list is
-        # opt-in (needed so --modules social still runs after experimental
-        # collectors leave the default enabled list).
-        if modules:
-            module_names = [m.strip() for m in modules if isinstance(m, str) and m.strip() in self._modules]
-        else:
-            module_names = [m for m in INPUT_TYPE_MODULES.get(input_type, []) if m in self.config.enabled_modules]
+        self._report_progress("collector", "start", f"Running {len(names)} modules")
+        await asyncio.gather(*(self._collect(name, target, input_type, investigation) for name in names))
 
-        # Phase 1: Collect data from all modules concurrently
-        self._report_progress("collector", "start", f"Running {len(module_names)} modules")
-        tasks = []
-        for name in module_names:
-            if name in self._modules:
-                tasks.append(self._run_module(name, target, input_type, investigation))
+        await self._correlate(investigation)
+        await self._analyze(target, input_type, investigation)
+        await self._summarize(investigation)
 
-        await asyncio.gather(*tasks)
+        investigation.status = "completed"
+        investigation.completed_at = datetime.now(timezone.utc)
+        self._report_progress("complete", "done", "Investigation complete")
+        return investigation
 
-        # Phase 2: Correlate findings
+    async def _collect(self, name: str, target: str, input_type: str, investigation: Investigation) -> None:
+        self._report_progress(name, "running", f"Scanning {name}")
+        try:
+            result = await self.collectors[name].collect(target, input_type)
+            investigation.findings[name] = result.as_finding()
+            self._report_progress(name, "done", f"{name} complete")
+        except Exception as exc:
+            investigation.errors.append(f"{name}: {exc}")
+            investigation.findings[name] = {"error": str(exc)}
+            self._report_progress(name, "error", str(exc))
+
+    async def _correlate(self, investigation: Investigation) -> None:
         self._report_progress("correlator", "start", "Correlating findings")
         try:
             investigation.correlations = await self.correlator.correlate(investigation.findings)
-        except Exception as e:
-            investigation.errors.append(f"Correlation error: {e}")
+        except Exception as exc:
+            investigation.errors.append(f"Correlation error: {exc}")
 
-        # Phase 3: AI Analysis
+    async def _analyze(self, target: str, input_type: str, investigation: Investigation) -> None:
         self._report_progress("ai", "start", "Running AI analysis")
         try:
             investigation.ai_analysis = await self.analyzer.analyze(
                 target, input_type, investigation.findings, investigation.correlations
             )
             investigation.risk_score = investigation.ai_analysis.get("risk_score", 0.0)
-        except Exception as e:
-            investigation.errors.append(f"AI analysis error: {e}")
+        except Exception as exc:
+            investigation.errors.append(f"AI analysis error: {exc}")
 
-        # Phase 4: Generate summary
+    async def _summarize(self, investigation: Investigation) -> None:
         self._report_progress("summarizer", "start", "Generating summary")
         try:
             investigation.summary = await self.summarizer.summarize(investigation)
-        except Exception as e:
-            investigation.errors.append(f"Summary error: {e}")
-
-        investigation.status = "completed"
-        investigation.completed_at = datetime.now(timezone.utc)
-        self._report_progress("complete", "done", "Investigation complete")
-
-        return investigation
-
-    async def _run_module(self, name: str, target: str, input_type: str, investigation: Investigation):
-        """Run a single OSINT module with error handling."""
-        self._report_progress(name, "running", f"Scanning {name}")
-        try:
-            module = self._modules[name]
-            result = await module.collect(target, input_type)
-            investigation.findings[name] = result.as_finding()
-            self._report_progress(name, "done", f"{name} complete")
-        except Exception as e:
-            investigation.errors.append(f"{name}: {e}")
-            investigation.findings[name] = {"error": str(e)}
-            self._report_progress(name, "error", str(e))
+        except Exception as exc:
+            investigation.errors.append(f"Summary error: {exc}")
 
     def generate_report(self, investigation: Investigation, format: str = "html", output_path: str = None) -> str:
-        """Generate a report from an investigation."""
         return self.report_generator.generate(investigation, format, output_path)

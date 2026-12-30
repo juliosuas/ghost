@@ -16,11 +16,13 @@ Storage work must preserve Ghost's defensive OSINT posture:
 A production storage adapter must support these operations before Ghost claims a non-SQLite backend:
 
 - `init()`: create or migrate schema with an explicit schema version marker.
-- `save_investigation(investigation)`: persist the complete investigation, findings, graph entities, relationships, errors, scope, and authorization metadata.
-- `get_investigation(id)`: fetch a complete case file by exact investigation ID.
-- `list_investigations(limit, offset)`: return newest-first case summaries without loading every finding.
-- `get_graph_data(id)`: return graph nodes and links for the dashboard/API.
-- `delete_investigation(id)`: delete an investigation and all dependent rows atomically.
+- `save(investigation)`: persist the complete investigation, findings, graph entities, relationships, errors, scope, and authorization metadata.
+- `get(id)`: fetch a complete case file by exact investigation ID.
+- `list(limit, offset)`: return newest-first case summaries without loading every finding.
+- `graph(id)`: return graph nodes and links for the API.
+- `delete(id)`: delete an investigation and all dependent rows atomically.
+
+`ghost.backend.store.SqliteStore` is the current implementation of this contract.
 
 ## Non-negotiable behavior
 

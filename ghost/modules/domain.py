@@ -158,7 +158,7 @@ class DomainCollector(BaseCollector):
         try:
             async with self.session() as session:
                 url = f"https://{domain}"
-                headers = {"User-Agent": self.config.user_agent}
+                headers = self.headers()
                 async with session.get(url, headers=headers, allow_redirects=True) as resp:
                     # Analyze headers
                     resp_headers = dict(resp.headers)

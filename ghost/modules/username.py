@@ -107,7 +107,7 @@ class UsernameCollector(BaseCollector):
         # Creating one session per request (the previous behaviour) caused
         # connection-pool churn and ignored keep-alive.
         async with self.session() as session:
-            headers = {"User-Agent": self.config.user_agent}
+            headers = self.headers()
 
             async def check_platform(
                 name: str,

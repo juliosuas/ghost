@@ -49,6 +49,12 @@ class BaseCollector:
     def session(self) -> aiohttp.ClientSession:
         return aiohttp.ClientSession(timeout=self.timeout)
 
+    async def get_json(self, session: aiohttp.ClientSession, url: str, *, headers: dict[str, str] | None = None):
+        async with session.get(url, headers=headers or self.headers()) as resp:
+            if resp.status != 200:
+                return resp.status, None
+            return resp.status, await resp.json()
+
     def headers(self, extra: dict[str, str] | None = None) -> dict[str, str]:
         headers = {"User-Agent": self.config.user_agent}
         if extra:

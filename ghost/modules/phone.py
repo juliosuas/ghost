@@ -145,7 +145,7 @@ class PhoneCollector(BaseCollector):
                 if url is None:
                     continue
                 try:
-                    headers = {"User-Agent": self.config.user_agent}
+                    headers = self.headers()
                     async with session.head(url, headers=headers, allow_redirects=True) as resp:
                         if resp.status == 200:
                             linked_accounts.append(
