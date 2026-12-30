@@ -187,6 +187,50 @@ def test_doctor_json_passes_with_loopback_secret_and_token(ghost_home):
     assert payload["error_count"] == 0
 
 
+def test_interactive_asks_report_format_and_confirms(monkeypatch):
+    from ghost import cli as cli_mod
+
+    prompts: list[tuple[str, dict]] = []
+    executed: list[dict] = []
+    answers = iter(["1", "demo_user", "json", "0"])
+
+    def fake_prompt(message, **kwargs):
+        prompts.append((str(message), kwargs))
+        return next(answers)
+
+    confirms: list[str] = []
+
+    def fake_confirm(message, **kwargs):
+        confirms.append(str(message))
+        assert kwargs.get("default") is True
+        return True
+
+    monkeypatch.setattr(cli_mod.Prompt, "ask", fake_prompt)
+    monkeypatch.setattr(cli_mod.Confirm, "ask", fake_confirm)
+    monkeypatch.setattr(cli_mod, "_execute_investigation", lambda **kwargs: executed.append(kwargs))
+    monkeypatch.setattr(cli_mod, "_print_banner", lambda: None)
+
+    cli_mod._interactive_loop()
+
+    format_prompts = [kwargs for message, kwargs in prompts if "Report format" in message]
+    assert format_prompts
+    assert format_prompts[0].get("choices") == ["html", "pdf", "json", "markdown"]
+    assert format_prompts[0].get("default") == "html"
+    assert confirms == ["Start investigation on demo_user?"]
+    assert executed == [
+        {
+            "target": "demo_user",
+            "input_type": "username",
+            "modules": None,
+            "output": None,
+            "report_format": "json",
+            "no_ai": False,
+            "scope": cli_mod.DEFAULT_SCOPE,
+            "authorized": False,
+        }
+    ]
+
+
 def test_interactive_non_tty_aborts_after_menu(ghost_home):
     result = run_ghost(["interactive"], home=ghost_home, stdin="")
     combined = result.stdout + result.stderr

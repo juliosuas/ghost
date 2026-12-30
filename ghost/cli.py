@@ -11,6 +11,7 @@ import click
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
+from rich.progress import BarColumn, Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 from rich.tree import Tree
@@ -55,6 +56,17 @@ def _init_store(runtime: Runtime) -> None:
 def _print_banner() -> None:
     console.print(Panel(BANNER, border_style="green"))
     console.print(Panel(DISCLAIMER, border_style="yellow"))
+
+
+def _create_progress() -> Progress:
+    return Progress(
+        SpinnerColumn(style="green"),
+        TextColumn("[bold green]{task.description}"),
+        BarColumn(bar_width=30, style="green", complete_style="bold green"),
+        TextColumn("[dim]{task.fields[status]}"),
+        TimeElapsedColumn(),
+        console=console,
+    )
 
 
 def _find_case(runtime: Runtime, investigation_id: str) -> Case | str | None:
@@ -177,7 +189,30 @@ def _execute_investigation(
             border_style="green",
         )
     )
-    result = run_investigation(request, runtime.collectors, runtime.config)
+    with _create_progress() as progress:
+        main_task = progress.add_task("Investigation", total=100, status="initializing...")
+        stage_tasks: dict[str, Any] = {}
+
+        def on_progress(stage: str, detail: str) -> None:
+            if stage == "collector":
+                progress.update(main_task, status=detail)
+                return
+            if stage not in stage_tasks:
+                stage_tasks[stage] = progress.add_task(f"  {stage}", total=100, status=detail)
+            completed = 100 if detail.endswith(" complete") else 50
+            progress.update(stage_tasks[stage], completed=completed, status=detail)
+            done_count = sum(1 for task_id in stage_tasks.values() if progress.tasks[task_id].completed >= 100)
+            total_stages = max(len(stage_tasks), 1)
+            progress.update(
+                main_task,
+                completed=int(done_count / total_stages * 90),
+                status=f"{done_count}/{total_stages} modules",
+            )
+
+        result = run_investigation(request, runtime.collectors, runtime.config, progress=on_progress)
+        for task_id in stage_tasks.values():
+            progress.update(task_id, completed=100)
+        progress.update(main_task, completed=100, status="Complete!")
     payload = result.to_dict()
     console.print(Panel(result.summary, title="EXECUTIVE SUMMARY", border_style="green"))
     console.print(Panel(f"Risk Score: {result.risk_score:.0%}", border_style="green"))
@@ -221,12 +256,19 @@ def _interactive_loop() -> None:
             enabled = ", ".join(runtime.config.enabled_modules)
             console.print(f"Enabled modules: {enabled}")
             modules = Prompt.ask("Comma-separated modules")
+        report_format = Prompt.ask(
+            "Report format",
+            choices=["html", "pdf", "json", "markdown"],
+            default="html",
+        )
+        if not Confirm.ask(f"Start investigation on {target.strip()}?", default=True):
+            continue
         _execute_investigation(
             target=target.strip(),
             input_type=input_type,
             modules=modules,
             output=None,
-            report_format="html",
+            report_format=report_format,
             no_ai=False,
             scope=DEFAULT_SCOPE,
             authorized=False,
@@ -455,13 +497,14 @@ def doctor(as_json: bool) -> None:
 
     Fail-closed (exit 1, JSON ok=false) when:
 
+    \b
       GHOST_SECRET_KEY  missing or equal to ghost-dev-key / example placeholders
       GHOST_HOST        set to anything other than 127.0.0.1 or localhost
                         (unset is OK for CLI-only; 0.0.0.0 / public binds fail)
       GHOST_API_TOKEN   empty (API readiness)
 
-    These gates do not block CLI-only `investigate --authorized --no-ai`, which
-    never starts Flask.
+    These gates do not block CLI-only `investigate --authorized --no-ai`,
+    which never starts Flask.
     """
     try:
         runtime = _runtime()

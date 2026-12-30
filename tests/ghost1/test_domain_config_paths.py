@@ -168,9 +168,32 @@ def test_build_runtime_loads_cwd_dotenv_without_override(tmp_path, monkeypatch):
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     (cwd / ".env").write_text("GHOST_HOME=from-dotenv\nOPENAI_MODEL=from-file\n", encoding="utf-8")
+    isolated_package = tmp_path / "isolated-package"
+    isolated_package.mkdir()
+    monkeypatch.setattr("ghost.runtime._config_module_dir", lambda: isolated_package)
     home = tmp_path / "explicit-home"
     runtime = build_runtime({"GHOST_HOME": str(home)}, cwd=cwd)
     assert runtime.layout.home == home
     runtime_from_file = build_runtime({}, cwd=cwd)
     assert runtime_from_file.config.openai_model == "from-file"
     assert runtime_from_file.layout.home == (cwd / "from-dotenv").resolve()
+
+
+def test_dotenv_search_finds_repo_root_when_cwd_is_elsewhere(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    package = repo / "ghost"
+    package.mkdir(parents=True)
+    (package / "config.py").write_text("# installed config module\n", encoding="utf-8")
+    (repo / ".env").write_text("OPENAI_MODEL=from-repo-root\nGHOST_HOME=from-repo-root\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    home = tmp_path / "explicit-home"
+    monkeypatch.setattr("ghost.runtime._config_module_dir", lambda: package)
+
+    runtime = build_runtime({"GHOST_HOME": str(home)}, cwd=elsewhere)
+    assert runtime.config.openai_model == "from-repo-root"
+    assert runtime.layout.home == home
+
+    from_file = build_runtime({}, cwd=elsewhere)
+    assert from_file.config.openai_model == "from-repo-root"
+    assert from_file.layout.home == (elsewhere / "from-repo-root").resolve()

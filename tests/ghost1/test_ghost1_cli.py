@@ -231,6 +231,9 @@ def test_doctor_help_names_exposure_gates(ghost_home):
     assert result.returncode == 0, result.stderr
     for needle in ("GHOST_SECRET_KEY", "GHOST_HOST", "GHOST_API_TOKEN", "investigate"):
         assert needle in result.stdout
+    token_lines = [line for line in result.stdout.splitlines() if "GHOST_API_TOKEN" in line]
+    assert token_lines
+    assert token_lines[0].strip().startswith("GHOST_API_TOKEN")
 
 
 def test_interactive_help(ghost_home):

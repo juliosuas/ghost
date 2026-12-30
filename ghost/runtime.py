@@ -22,6 +22,31 @@ from ghost.report import Reporter
 from ghost.store import Store
 
 
+def _config_module_dir() -> Path:
+    """Directory of the installed ``ghost.config`` module."""
+    from ghost import config as config_module
+
+    return Path(config_module.__file__).resolve().parent
+
+
+def _find_dotenv_upward(start: Path) -> Path | None:
+    """Walk ``start`` and its parents for a ``.env`` file, matching python-dotenv."""
+    directory = start.resolve()
+    for candidate_dir in (directory, *directory.parents):
+        candidate = candidate_dir / ".env"
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _apply_dotenv(merged: dict[str, str], path: Path) -> None:
+    """Copy dotenv keys that are not already present in ``merged``."""
+    for key, value in dotenv_values(path).items():
+        if key in merged or value is None:
+            continue
+        merged[key] = value
+
+
 @dataclass
 class Runtime:
     config: Config
@@ -33,15 +58,21 @@ class Runtime:
 
 
 def _merged_environ(environ: Mapping[str, str], *, cwd: Path) -> dict[str, str]:
-    """Load cwd ``.env`` without overriding keys already present in ``environ``."""
+    """Load ``.env`` files without overriding keys already present in ``environ``.
+
+    Search walks upward from the installed config module, so a source checkout
+    finds the repo-root ``.env`` even when the process cwd is elsewhere. A cwd
+    ``.env`` is loaded afterwards for keys that are still unset.
+    """
     merged = {str(key): str(value) for key, value in environ.items()}
-    dotenv_path = cwd / ".env"
-    if not dotenv_path.is_file():
-        return merged
-    for key, value in dotenv_values(dotenv_path).items():
-        if key in merged or value is None:
-            continue
-        merged[key] = value
+    loaded: set[Path] = set()
+    config_env = _find_dotenv_upward(_config_module_dir())
+    if config_env is not None:
+        _apply_dotenv(merged, config_env)
+        loaded.add(config_env.resolve())
+    cwd_env = cwd / ".env"
+    if cwd_env.is_file() and cwd_env.resolve() not in loaded:
+        _apply_dotenv(merged, cwd_env)
     return merged
 
 
