@@ -73,7 +73,7 @@ Repository = "https://github.com/juliosuas/ghost"
 Issues = "https://github.com/juliosuas/ghost/issues"
 
 [tool.setuptools.packages.find]
-include = ["ghost*"]
+include = ["ghost*", "ghost1*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
