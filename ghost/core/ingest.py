@@ -131,6 +131,7 @@ def ingest_file(
     scope: str = "authorized tool ingest",
     authorized_use: bool = False,
     ingested_at: datetime | None = None,
+    store=None,
 ) -> IngestResult:
     """Parse a local tool report and store it as a Ghost case.
 
@@ -160,7 +161,7 @@ def ingest_file(
         for record in parsed["records"]
     ]
 
-    store = open_store()
+    store = store or open_store()
     existing, created_target = _resolve_case(store, case) if case is not None else (None, None)
     if existing is None and created_target is None:
         subject = parsed["subject"]

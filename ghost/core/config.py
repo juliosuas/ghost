@@ -54,16 +54,6 @@ def current_layout() -> GhostLayout:
     return ensure_storage()
 
 
-def __getattr__(name: str):
-    layout_fields = {
-        "DATA_DIR": "data_dir",
-        "INVESTIGATIONS_DIR": "investigations_dir",
-    }
-    if name in layout_fields:
-        return getattr(current_layout(), layout_fields[name])
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
 def _env_or(name: str, default: str) -> str:
     value = os.getenv(name)
     if value is None or not value.strip():
@@ -150,4 +140,9 @@ class Config:
         return bool(getattr(self, key_name, ""))
 
 
-config = Config()
+def load_config() -> Config:
+    """Build a Config from the current environment."""
+    return Config()
+
+
+config = load_config()

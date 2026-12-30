@@ -10,6 +10,7 @@ from click.testing import CliRunner
 
 from ghost.backend.store import open_store
 from ghost.core.investigator import GhostInvestigator
+from ghost.core.report_generator import ReportGenerator
 from ghost.core.paths import is_safe_case_id
 from ghost.ui.cli import cli
 
@@ -96,20 +97,20 @@ def test_default_export_of_sample_case(tmp_path, monkeypatch):
 
 def test_default_report_refuses_stored_unsafe_id(tmp_path, monkeypatch):
     investigations = tmp_path / "home" / "investigations"
-    monkeypatch.setattr("ghost.core.report_generator.INVESTIGATIONS_DIR", investigations)
     case = _case("../../escaped-report")
 
     with pytest.raises(ValueError, match="not a safe directory name"):
-        GhostInvestigator().generate_report(case, "json")
+        GhostInvestigator(report_generator=ReportGenerator(investigations)).generate_report(case, "json")
 
     assert not (tmp_path / "escaped-report").exists()
 
 
 def test_default_report_of_safe_id_stays_under_investigations(tmp_path, monkeypatch):
     investigations = tmp_path / "home" / "investigations"
-    monkeypatch.setattr("ghost.core.report_generator.INVESTIGATIONS_DIR", investigations)
 
-    path = GhostInvestigator().generate_report(_case("safe-id-0000"), "json")
+    path = GhostInvestigator(report_generator=ReportGenerator(investigations)).generate_report(
+        _case("safe-id-0000"), "json"
+    )
 
     assert Path(path) == investigations / "safe-id-0000" / "report.json"
 
@@ -137,14 +138,13 @@ def _stub_weasyprint(monkeypatch, available):
 @pytest.mark.parametrize("case_id", ["safe-id-0000", "x.pdf"])
 def test_default_pdf_report_stays_inside_case_dir(tmp_path, monkeypatch, case_id, weasyprint_available):
     investigations = tmp_path / "home" / "investigations"
-    monkeypatch.setattr("ghost.core.report_generator.INVESTIGATIONS_DIR", investigations)
     _stub_weasyprint(monkeypatch, weasyprint_available)
     # A sibling case whose directory the old ".pdf" -> ".html" replacement pointed at.
     other = investigations / "x.html"
     other.mkdir(parents=True)
     (other / "report.html").write_text("untouched", encoding="utf-8")
 
-    path = GhostInvestigator().generate_report(_case(case_id), "pdf")
+    path = GhostInvestigator(report_generator=ReportGenerator(investigations)).generate_report(_case(case_id), "pdf")
 
     case_dir = investigations / case_id
     assert (case_dir / "report.html").is_file()

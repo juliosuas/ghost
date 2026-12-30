@@ -11,15 +11,6 @@ from jinja2 import Environment, FileSystemLoader
 from ghost.core.config import BASE_DIR, current_layout
 from ghost.core.paths import is_safe_case_id
 
-# Tests may replace this. None means "use the prepared investigations directory".
-INVESTIGATIONS_DIR = None
-
-
-def _investigations_dir():
-    if INVESTIGATIONS_DIR is not None:
-        return INVESTIGATIONS_DIR
-    return current_layout().investigations_dir
-
 
 def _template_dir() -> Path:
     """Locate report.html in the repo checkout or under the ghost package."""
@@ -69,7 +60,8 @@ def escape_markdown(value: object) -> str:
 class ReportGenerator:
     """Generate investigation reports in multiple formats."""
 
-    def __init__(self):
+    def __init__(self, investigations_dir: Path | None = None):
+        self.investigations_dir = investigations_dir
         template_dir = _template_dir()
         # autoescape=True covers report.html and the inline fallback. The
         # fallback is built with from_string(), which has no filename, so
@@ -90,7 +82,8 @@ class ReportGenerator:
                 raise ValueError(
                     f"Case id {inv['id']!r} is not a safe directory name; pass output_path to write the report."
                 )
-            inv_dir = _investigations_dir() / inv["id"]
+            root = self.investigations_dir or current_layout().investigations_dir
+            inv_dir = root / inv["id"]
             inv_dir.mkdir(parents=True, exist_ok=True)
             if format == "json":
                 ext = "json"
