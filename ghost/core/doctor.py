@@ -7,7 +7,7 @@ import os
 import shutil
 from dataclasses import dataclass
 
-from ghost.backend.db import current_db_path, get_connection, init_db, resolve_database_path
+from ghost.backend.store import open_store
 from ghost.core.config import Config, config, is_insecure_secret_key
 from ghost.core.paths import data_path_doctor_detail, legacy_reports_warning, relative_ghost_home_warning
 
@@ -110,11 +110,10 @@ def run_doctor_checks(config_override: Config | None = None) -> list[DoctorCheck
     checks: list[DoctorCheck] = []
 
     try:
-        database_path = resolve_database_path(cfg.database_url) if config_override else current_db_path()
-        init_db(database_path)
-        with get_connection(database_path) as conn:
+        store = open_store(cfg)
+        with store.session() as conn:
             conn.execute("SELECT 1").fetchone()
-        checks.append(DoctorCheck("database", True, str(database_path), "error"))
+        checks.append(DoctorCheck("database", True, str(store.path), "error"))
     except Exception as exc:
         checks.append(DoctorCheck("database", False, str(exc), "error"))
 

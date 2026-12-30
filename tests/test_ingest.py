@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db, list_investigations, save_investigation
+from ghost.backend.store import open_store
 from ghost.core.ingest import MAX_INGEST_BYTES, PROVENANCE_KEYS, IngestError, ingest_file
 from ghost.core.investigator import Investigation
 from ghost.core.report_generator import ReportGenerator
@@ -27,8 +27,8 @@ JS_URL = "javascript:alert(document.domain)"
 
 @pytest.fixture(autouse=True)
 def _setup_test_db(tmp_path, monkeypatch):
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", tmp_path / "ghost.db")
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'ghost.db'}")
+    open_store()
 
 
 class _TagCollector(HTMLParser):
@@ -82,7 +82,7 @@ class TestSherlockFormats:
     def test_txt_requires_case_and_checks_the_total(self):
         with pytest.raises(IngestError, match="no subject"):
             _ingest("sherlock-demo_user.txt", "sherlock")
-        assert list_investigations() == []
+        assert open_store().list() == []
 
         result = _ingest("sherlock-demo_user.txt", "sherlock", case="demo_user")
         records = _records(result.investigation)
@@ -97,7 +97,7 @@ class TestSherlockFormats:
         path.write_text("https://example.com/demo_user\nTotal Websites Username Detected On : 2\n", encoding="utf-8")
         with pytest.raises(IngestError, match="total says 2"):
             ingest_file(path, "sherlock", case="demo_user", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
     def test_console_transcript_and_ansi(self, tmp_path):
         result = _ingest("sherlock-demo_user-console.txt", "sherlock")
@@ -131,7 +131,7 @@ class TestSherlockFormats:
         )
         with pytest.raises(IngestError, match="site manifest"):
             ingest_file(manifest, "sherlock", ingested_at=FROZEN)
-        assert get_investigation(result.investigation["id"])["findings"]["ingest"]["records"][0]["url"] == (
+        assert open_store().get(result.investigation["id"])["findings"]["ingest"]["records"][0]["url"] == (
             "https://example.com/demo_user"
         )
 
@@ -150,7 +150,7 @@ class TestSherlockFormats:
         )
         with pytest.raises(IngestError, match="exists must be"):
             ingest_file(bad_row, "sherlock", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
 
 class TestMaigretFormats:
@@ -178,10 +178,10 @@ class TestMaigretFormats:
         path = tmp_path / "bad.ndjson"
         good = (FIXTURES / "maigret-demo_user.ndjson").read_text(encoding="utf-8").splitlines()[0]
         path.write_text(good + "\n{not json}\n", encoding="utf-8")
-        before = len(list_investigations())
+        before = len(open_store().list())
         with pytest.raises(IngestError, match="ndjson"):
             ingest_file(path, "maigret", ingested_at=FROZEN)
-        assert len(list_investigations()) == before
+        assert len(open_store().list()) == before
 
     def test_status_url_must_match_exactly(self, tmp_path):
         path = tmp_path / "mismatch.json"
@@ -192,7 +192,7 @@ class TestMaigretFormats:
         )
         with pytest.raises(IngestError, match="does not match"):
             ingest_file(path, "maigret", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
 
 class TestHoleheFormat:
@@ -217,7 +217,7 @@ class TestHoleheFormat:
         path.write_bytes(source.read_bytes())
         with pytest.raises(IngestError, match="no subject"):
             ingest_file(path, "holehe", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
 
 class TestCaseAttachment:
@@ -227,7 +227,7 @@ class TestCaseAttachment:
             "profiles": [{"platform": "Example", "url": "https://example.com/kept", "status": "found"}]
         }
         first.investigation["summary"] = "keep this summary"
-        save_investigation(
+        open_store().save(
             {
                 "id": first.investigation["id"],
                 "target": first.investigation["target"],
@@ -251,12 +251,12 @@ class TestCaseAttachment:
         assert len(_records(second.investigation)) == 3
 
     def test_second_ingest_replaces_entities_relationships_point_at(self):
-        from ghost.backend.db import get_connection
+        from ghost.backend.store import open_store as _open
 
         first = _ingest("sherlock-demo_user.csv", "sherlock", case="demo_user")
         profile_ids = {entity["id"] for entity in first.investigation["entities"] if entity["entity_type"] == "profile"}
         assert profile_ids
-        conn = get_connection()
+        conn = _open().connect()
         try:
             assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
             rels = conn.execute(
@@ -282,9 +282,9 @@ class TestCaseAttachment:
         _ingest("sherlock-demo_user.csv", "sherlock")
         with pytest.raises(IngestError, match="ambiguous|matches"):
             _ingest("maigret-demo_user-simple.json", "maigret", case="demo_user")
-        assert len(list_investigations()) == 2
-        for summary in list_investigations():
-            stored = get_investigation(summary["id"])
+        assert len(open_store().list()) == 2
+        for summary in open_store().list():
+            stored = open_store().get(summary["id"])
             assert len(_records(stored)) == 2
 
 
@@ -306,7 +306,7 @@ class TestSafety:
         with pytest.raises(IngestError, match="Refusing to read"):
             ingest_file(path, "sherlock", ingested_at=FROZEN)
         assert calls["open"] == 0
-        assert list_investigations() == []
+        assert open_store().list() == []
 
     def test_bounded_read_rejects_when_stat_underreports(self, tmp_path, monkeypatch):
         monkeypatch.setattr("ghost.core.ingest.MAX_INGEST_BYTES", 10)
@@ -353,7 +353,7 @@ class TestSafety:
         with pytest.raises(IngestError, match="grew past"):
             ingest_file(path, "sherlock", ingested_at=FROZEN)
         assert reads == [11]
-        assert list_investigations() == []
+        assert open_store().list() == []
 
     def test_read_is_rejected_if_the_file_grows_past_the_cap(self, tmp_path, monkeypatch):
         monkeypatch.setattr("ghost.core.ingest.MAX_INGEST_BYTES", 10)
@@ -375,22 +375,22 @@ class TestSafety:
         monkeypatch.setattr(Path, "stat", small_stat)
         with pytest.raises(IngestError, match="grew past"):
             ingest_file(path, "sherlock", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
     def test_failed_write_rolls_back_the_whole_import(self, monkeypatch):
         existing = Investigation("demo_user", "username", scope="keep", authorized_use=True)
         existing.status = "completed"
         existing.summary = "original summary"
         existing.findings = {"username": {"profiles": []}}
-        save_investigation(existing.to_dict())
+        open_store().save(existing.to_dict())
 
-        from ghost.backend import db as db_module
+        from ghost.backend.store import SqliteStore
 
-        real_get_connection = db_module.get_connection
+        real_connect = SqliteStore.connect
         armed = {"on": False}
 
-        def wrapped_get_connection(database_path=None):
-            conn = real_get_connection(database_path)
+        def wrapped_get_connection(self):
+            conn = real_connect(self)
             original = conn.execute
 
             def execute(sql, parameters=()):
@@ -407,16 +407,16 @@ class TestSafety:
 
             return _Proxy()
 
-        monkeypatch.setattr(db_module, "get_connection", wrapped_get_connection)
+        monkeypatch.setattr(SqliteStore, "connect", wrapped_get_connection)
         armed["on"] = True
         with pytest.raises(IngestError, match="rolled back"):
             ingest_file(FIXTURES / "sherlock-demo_user.csv", "sherlock", case=existing.id, ingested_at=FROZEN)
         armed["on"] = False
 
-        stored = get_investigation(existing.id)
+        stored = open_store().get(existing.id)
         assert stored["summary"] == "original summary"
         assert "ingest" not in stored["findings"]
-        assert len(list_investigations()) == 1
+        assert len(open_store().list()) == 1
 
     def test_deeply_nested_json_is_an_ingest_error(self, tmp_path):
         nested = "[" * 10000 + "]" * 10000
@@ -438,7 +438,7 @@ class TestSafety:
         ndjson.write_text(record + "\n" + nested + "\n", encoding="utf-8")
         with pytest.raises(IngestError, match="maigret ndjson line 2: nesting exceeds"):
             ingest_file(ndjson, "maigret", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
     def test_csv_field_over_the_reader_limit_is_an_ingest_error(self, tmp_path):
         wide = "a" * (csv.field_size_limit() + 1)
@@ -459,7 +459,7 @@ class TestSafety:
         )
         with pytest.raises(IngestError, match="holehe CSV: field larger than field limit"):
             ingest_file(holehe, "holehe", case="demo_user@example.com", ingested_at=FROZEN)
-        assert list_investigations() == []
+        assert open_store().list() == []
 
     def test_parser_does_not_import_network_or_process_modules(self):
         import ast
@@ -540,14 +540,14 @@ class TestCli:
         )
         assert result.exit_code == 0, result.output
         assert "Created case" in result.output
-        stored = list_investigations()
+        stored = open_store().list()
         assert len(stored) == 1
         assert stored[0]["authorized_use"] is True
 
         rejected = CliRunner().invoke(cli, ["ingest", str(FIXTURES / "sherlock-demo_user.txt"), "--tool", "sherlock"])
         assert rejected.exit_code != 0
         assert "Nothing was imported." in rejected.output
-        assert len(list_investigations()) == 1
+        assert len(open_store().list()) == 1
 
     def test_command_does_not_run_investigate(self, monkeypatch):
         def boom(*_args, **_kwargs):

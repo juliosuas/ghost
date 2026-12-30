@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db, list_investigations
+from ghost.backend.store import open_store
 from ghost.ui.cli import cli
 
 SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "sample-username-case.json"
@@ -16,8 +16,8 @@ SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "sample-username-cas
 
 @pytest.fixture(autouse=True)
 def _setup_test_db(tmp_path, monkeypatch):
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", tmp_path / "ghost.db")
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'ghost.db'}")
+    open_store()
 
 
 def _sample() -> dict:
@@ -33,7 +33,7 @@ def _import_bytes(tmp_path: Path, payload: bytes):
 def test_valid_sample_still_imports():
     result = CliRunner().invoke(cli, ["import", str(SAMPLE)])
     assert result.exit_code == 0, result.output
-    assert get_investigation("a1b2c3d4-e5f6-4789-8abc-def012345678") is not None
+    assert open_store().get("a1b2c3d4-e5f6-4789-8abc-def012345678") is not None
 
 
 def test_non_utf8_file_is_rejected(tmp_path):
@@ -41,7 +41,7 @@ def test_non_utf8_file_is_rejected(tmp_path):
     assert result.exit_code != 0
     assert "not UTF-8" in result.output
     assert "Traceback" not in result.output
-    assert list_investigations() == []
+    assert open_store().list() == []
 
 
 def test_json_array_is_rejected(tmp_path):
@@ -49,7 +49,7 @@ def test_json_array_is_rejected(tmp_path):
     assert result.exit_code != 0
     assert "Nothing was imported" in result.output
     assert "Traceback" not in result.output
-    assert list_investigations() == []
+    assert open_store().list() == []
 
 
 @pytest.mark.parametrize(
@@ -76,4 +76,4 @@ def test_wrong_shapes_are_rejected(tmp_path, mutator, needle):
     assert needle in result.output
     assert "Nothing was imported" in result.output
     assert "Traceback" not in result.output
-    assert list_investigations() == []
+    assert open_store().list() == []

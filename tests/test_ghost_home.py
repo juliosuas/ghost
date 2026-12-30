@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from ghost.backend.db import init_db
+from ghost.backend.store import open_store
 from ghost.core.doctor import has_error, run_doctor_checks
 from ghost.core.paths import (
     data_path_doctor_detail,
@@ -98,7 +98,7 @@ class TestPermissions:
         try:
             home = isolated_env / "private"
             layout = prepare_storage({"GHOST_HOME": str(home)})
-            init_db(layout.database_path)
+            open_store(database_path=layout.database_path)
         finally:
             os.umask(previous)
 

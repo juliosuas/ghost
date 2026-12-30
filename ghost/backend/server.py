@@ -10,15 +10,9 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 from flask_cors import CORS
 
-from ghost.core.config import config, ensure_storage, validate_flask_runtime
+from ghost.core.config import config, validate_flask_runtime
 from ghost.core.investigator import GhostInvestigator, Investigation
-from ghost.backend.db import (
-    get_graph_data,
-    get_investigation,
-    init_db,
-    list_investigations,
-    save_investigation,
-)
+from ghost.backend.store import open_store
 
 app = Flask(__name__, static_folder=str(Path(__file__).resolve().parent.parent / "ui"))
 if config.secret_key:
@@ -37,9 +31,10 @@ _cors_origins = list(
 )
 CORS(app, origins=_cors_origins, supports_credentials=False)
 
-# Initialise storage and schema when the API module loads.
-ensure_storage()
-init_db()
+
+def _store():
+    return open_store()
+
 
 # In-memory tracking of running investigations
 _running: dict[str, str] = {}  # id -> status message
@@ -178,7 +173,7 @@ def start_investigation():
     investigator = GhostInvestigator()
     inv = Investigation(target, input_type, scope=scope, authorized_use=True)
     inv.status = "running"
-    save_investigation(inv.to_dict())
+    _store().save(inv.to_dict())
 
     inv_id = inv.id
     _running[inv_id] = "starting"
@@ -192,12 +187,12 @@ def start_investigation():
             )
             # Overwrite with actual ID so DB record matches
             result.id = inv_id
-            save_investigation(result.to_dict())
+            _store().save(result.to_dict())
         except Exception as e:
             inv.status = "error"
             inv.errors.append(str(e))
             inv.id = inv_id
-            save_investigation(inv.to_dict())
+            _store().save(inv.to_dict())
         finally:
             _running.pop(inv_id, None)
             loop.close()
@@ -213,13 +208,13 @@ def list_all():
     """List all investigations, newest first."""
     limit = request.args.get("limit", 50, type=int)
     offset = request.args.get("offset", 0, type=int)
-    return jsonify(list_investigations(limit, offset))
+    return jsonify(_store().list(limit, offset))
 
 
 @app.route("/api/investigation/<investigation_id>", methods=["GET"])
 def get_one(investigation_id):
     """Get full investigation results."""
-    inv = get_investigation(investigation_id)
+    inv = _store().get(investigation_id)
     if not inv:
         abort(404)
     # If still running, add a hint
@@ -231,7 +226,7 @@ def get_one(investigation_id):
 @app.route("/api/investigation/<investigation_id>/graph", methods=["GET"])
 def get_entity_graph(investigation_id):
     """Return D3.js force-directed graph data for an investigation."""
-    data = get_graph_data(investigation_id)
+    data = _store().graph(investigation_id)
     if data is None:
         abort(404)
     return jsonify(data)

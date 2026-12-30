@@ -17,18 +17,11 @@ from rich.text import Text
 from rich import box
 
 from ghost.core.investigator import GhostInvestigator
-from ghost.core.config import config, ensure_storage
+from ghost.core.config import config
 from ghost.core.doctor import has_error, run_doctor_checks, summarize_doctor_checks
 from ghost.core.models import Case, CaseFileError
 from ghost.core.paths import is_safe_case_id
-from ghost.backend.db import (
-    delete_investigation,
-    get_graph_data,
-    get_investigation,
-    init_db,
-    list_investigations,
-    save_investigation,
-)
+from ghost.backend.store import open_store
 from ghost.core.ingest import IngestError, ingest_file
 
 console = Console()
@@ -90,8 +83,7 @@ def cli(ctx, target, input_type, modules, output, fmt, no_ai, scope, authorized)
     # Create the SQLite schema on first use so `ghost list`, `ghost import`, etc.
     # work on a fresh install. `doctor` manages its own database check.
     if ctx.invoked_subcommand != "doctor":
-        ensure_storage()
-        init_db()
+        open_store()
     if ctx.invoked_subcommand is not None:
         return
 
@@ -179,7 +171,7 @@ def doctor(as_json):
 @click.option("--json", "as_json", is_flag=True, help="Emit machine-readable JSON")
 def list_cases(limit, offset, as_json):
     """List saved investigation case files."""
-    investigations = list_investigations(limit=limit, offset=offset)
+    investigations = open_store().list(limit=limit, offset=offset)
 
     if as_json:
         click.echo(json.dumps(investigations, indent=2, default=str))
@@ -243,7 +235,7 @@ def show(investigation_id, as_json):
     if investigation.get("summary"):
         console.print(Panel(investigation["summary"], title="Summary", border_style="green"))
 
-    graph = get_graph_data(investigation["id"]) or {"nodes": [], "links": []}
+    graph = open_store().graph(investigation["id"]) or {"nodes": [], "links": []}
     console.print(
         f"[dim]Findings modules:[/dim] {', '.join(sorted(investigation.get('findings', {}).keys())) or 'none'}"
     )
@@ -292,13 +284,13 @@ def import_case(case_file, replace):
     except CaseFileError as exc:
         raise click.ClickException(f"Invalid Ghost case file; {exc}. Nothing was imported.") from exc
 
-    existing = get_investigation(case.id)
+    existing = open_store().get(case.id)
     if existing and not replace:
         raise click.ClickException(f"Case {case.id} already exists. Re-run with --replace to overwrite it.")
 
     stored = case.to_dict()
     stored["id"] = case_data["id"]
-    save_investigation(stored)
+    open_store().save(stored)
     console.print(f"[green]Imported case[/green] {case.id} [dim]from[/dim] {case_file}")
 
 
@@ -354,20 +346,20 @@ def delete_case(investigation_id, yes):
         console.print("[dim]Delete cancelled.[/dim]")
         return
 
-    if delete_investigation(investigation["id"]):
+    if open_store().delete(investigation["id"]):
         console.print(f"[green]Deleted case[/green] {investigation['id']}")
     else:
         raise click.ClickException(f"Could not delete case {investigation['id']}")
 
 
 def _find_investigation_by_id_or_prefix(investigation_id: str):
-    investigation = get_investigation(investigation_id)
+    investigation = open_store().get(investigation_id)
     if investigation:
         return investigation
 
-    matches = [item for item in list_investigations(limit=500) if item.get("id", "").startswith(investigation_id)]
+    matches = [item for item in open_store().list(limit=500) if item.get("id", "").startswith(investigation_id)]
     if len(matches) == 1:
-        return get_investigation(matches[0]["id"])
+        return open_store().get(matches[0]["id"])
     if len(matches) > 1:
         return "ambiguous"
     return None

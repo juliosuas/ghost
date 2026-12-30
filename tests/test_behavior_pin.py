@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from ghost.backend.db import get_investigation, init_db, list_investigations
+from ghost.backend.store import open_store
 from ghost.backend import server as server_mod
 from ghost.ui.cli import cli
 
@@ -28,8 +28,8 @@ _TEST_API_TOKEN = "test-api-token-not-for-production"
 
 @pytest.fixture(autouse=True)
 def _setup_test_db(tmp_path, monkeypatch):
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", tmp_path / "ghost.db")
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path / 'ghost.db'}")
+    open_store()
     server_mod.reset_rate_limiter()
 
 
@@ -61,7 +61,7 @@ def test_cli_import_list_show_export_delete_roundtrip(tmp_path):
 
     deleted = runner.invoke(cli, ["delete", "a1b2c3d4", "--yes"])
     assert deleted.exit_code == 0, deleted.output
-    assert get_investigation(case["id"]) is None
+    assert open_store().get(case["id"]) is None
 
 
 # Frozen schema version 2. Do not derive this SQL or the expected version
@@ -149,15 +149,15 @@ def test_schema_v2_database_opens_and_lists_case(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
 
-    monkeypatch.setattr("ghost.backend.db.DB_PATH", db_path)
-    init_db()
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path}")
+    open_store()
 
-    loaded = get_investigation("a1b2c3d4-e5f6-4789-8abc-def012345678")
+    loaded = open_store().get("a1b2c3d4-e5f6-4789-8abc-def012345678")
     assert loaded is not None
     assert loaded["target"] == "demo_user"
     assert loaded["scope"] == "authorized self-audit demo"
     assert loaded["authorized_use"] is True
-    assert list_investigations()[0]["id"] == loaded["id"]
+    assert open_store().list()[0]["id"] == loaded["id"]
 
     runner = CliRunner()
     shown = runner.invoke(cli, ["show", "a1b2c3d4", "--json"])
@@ -180,10 +180,10 @@ def test_cli_ingest_sherlock_fixture_creates_case():
         ],
     )
     assert result.exit_code == 0, result.output
-    rows = list_investigations()
+    rows = open_store().list()
     assert len(rows) == 1
     assert rows[0]["target"] == "demo_user"
-    stored = get_investigation(rows[0]["id"])
+    stored = open_store().get(rows[0]["id"])
     assert stored is not None
     assert stored["authorized_use"] is True
     assert "ingest" in stored["findings"]
