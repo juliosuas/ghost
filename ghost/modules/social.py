@@ -1,20 +1,21 @@
 """Social media deep dive — profile analysis across major platforms."""
 
 import asyncio
-import aiohttp
 from typing import Any
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class SocialModule:
+class SocialCollector(BaseCollector):
     """Deep social media intelligence gathering."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "social"
 
-    async def run(self, target: str, input_type: str = "username") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "username") -> dict[str, Any]:
         """Run social media deep dive on target."""
         username = target.split("@")[-1] if "@" in target else target.strip()
 
@@ -66,7 +67,7 @@ class SocialModule:
         """Check Instagram profile."""
         url = f"https://www.instagram.com/{username}/"
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 headers = {"User-Agent": self.config.user_agent}
                 async with session.get(url, headers=headers) as resp:
                     if resp.status == 200:
@@ -85,7 +86,7 @@ class SocialModule:
         # Use bearer token if available
         if self.config.has_api_key("twitter_bearer_token"):
             try:
-                async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with self.session() as session:
                     headers = {
                         "Authorization": f"Bearer {self.config.twitter_bearer_token}",
                     }
@@ -114,7 +115,7 @@ class SocialModule:
 
         # Fallback: basic check
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://x.com/{username}"
                 headers = {"User-Agent": self.config.user_agent}
                 async with session.get(url, headers=headers, allow_redirects=False) as resp:
@@ -130,7 +131,7 @@ class SocialModule:
     async def _check_reddit(self, username: str) -> dict:
         """Check Reddit profile via public JSON API."""
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://www.reddit.com/user/{username}/about.json"
                 headers = {"User-Agent": "Ghost-OSINT/1.0"}
                 async with session.get(url, headers=headers) as resp:
@@ -157,7 +158,7 @@ class SocialModule:
         """Check TikTok profile."""
         url = f"https://www.tiktok.com/@{username}"
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 headers = {"User-Agent": self.config.user_agent}
                 async with session.get(url, headers=headers) as resp:
                     if resp.status == 200:
@@ -174,7 +175,7 @@ class SocialModule:
     async def _check_github(self, username: str) -> dict:
         """Check GitHub profile via public API."""
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 url = f"https://api.github.com/users/{username}"
                 headers = {"User-Agent": "Ghost-OSINT/1.0", "Accept": "application/vnd.github.v3+json"}
                 async with session.get(url, headers=headers) as resp:
@@ -203,7 +204,7 @@ class SocialModule:
         """Check LinkedIn profile (basic existence check)."""
         url = f"https://www.linkedin.com/in/{username}"
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 headers = {"User-Agent": self.config.user_agent}
                 async with session.get(url, headers=headers, allow_redirects=False) as resp:
                     return {
@@ -214,3 +215,9 @@ class SocialModule:
                     }
         except Exception:
             return {"found": False}
+
+    async def collect(self, target: str, input_type: str = "social") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

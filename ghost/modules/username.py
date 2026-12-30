@@ -1,10 +1,10 @@
 """Username enumeration across 70+ built-in platforms."""
 
 import asyncio
-import aiohttp
 from typing import Any
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 # Platform definitions: (name, URL template, expected status code for "exists", allow_redirects)
 # allow_redirects=True is needed for platforms that redirect to the user profile (e.g. LinkedIn 302→200)
@@ -82,14 +82,15 @@ PLATFORMS = [
 ]
 
 
-class UsernameModule:
+class UsernameCollector(BaseCollector):
     """Enumerate username across platforms."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "username"
 
-    async def run(self, target: str, input_type: str = "username") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "username") -> dict[str, Any]:
         """Check username across all platforms."""
         username = target.split("@")[-1] if "@" in target else target
         # Preserve original casing — many platforms are case-sensitive.
@@ -105,7 +106,7 @@ class UsernameModule:
         # Reuse a single aiohttp session across all requests for efficiency.
         # Creating one session per request (the previous behaviour) caused
         # connection-pool churn and ignored keep-alive.
-        async with aiohttp.ClientSession(timeout=self.timeout) as session:
+        async with self.session() as session:
             headers = {"User-Agent": self.config.user_agent}
 
             async def check_platform(
@@ -173,3 +174,9 @@ class UsernameModule:
             return {"available": False, "note": "sherlock not installed"}
         except Exception as e:
             return {"available": False, "error": str(e)}
+
+    async def collect(self, target: str, input_type: str = "username") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)

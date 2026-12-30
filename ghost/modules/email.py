@@ -2,20 +2,21 @@
 
 import asyncio
 import re
-import aiohttp
 from typing import Any
 
 from ghost.core.config import Config
+from ghost.modules.base import BaseCollector, CollectorResult
 
 
-class EmailModule:
+class EmailCollector(BaseCollector):
     """Comprehensive email intelligence gathering."""
 
-    def __init__(self, config: Config):
-        self.config = config
-        self.timeout = aiohttp.ClientTimeout(total=config.request_timeout)
+    name = "email"
 
-    async def run(self, target: str, input_type: str = "email") -> dict[str, Any]:
+    def __init__(self, config: Config):
+        super().__init__(config)
+
+    async def _gather(self, target: str, input_type: str = "email") -> dict[str, Any]:
         """Run all email OSINT checks."""
         email = target.strip().lower()
 
@@ -74,7 +75,7 @@ class EmailModule:
         # HIBP API
         if self.config.has_api_key("hibp_api_key"):
             try:
-                async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with self.session() as session:
                     headers = {
                         "hibp-api-key": self.config.hibp_api_key,
                         "User-Agent": "Ghost-OSINT-Platform",
@@ -114,7 +115,7 @@ class EmailModule:
             ("Spotify", "https://spclient.wg.spotify.com/signup/public/v1/account?validate=1&email={}"),
         ]
 
-        async with aiohttp.ClientSession(timeout=self.timeout) as session:
+        async with self.session() as session:
             for name, url in services:
                 try:
                     headers = {"User-Agent": self.config.user_agent}
@@ -137,7 +138,7 @@ class EmailModule:
             try:
                 domain = email.split("@")[1]
                 url = f"https://api.hunter.io/v2/domain-search?domain={domain}&api_key={self.config.hunter_api_key}"
-                async with aiohttp.ClientSession(timeout=self.timeout) as session:
+                async with self.session() as session:
                     async with session.get(url) as resp:
                         if resp.status == 200:
                             data = await resp.json()
@@ -188,7 +189,7 @@ class EmailModule:
         avatar_url = f"https://www.gravatar.com/avatar/{email_hash}"
 
         try:
-            async with aiohttp.ClientSession(timeout=self.timeout) as session:
+            async with self.session() as session:
                 async with session.get(profile_url) as resp:
                     if resp.status == 200:
                         data = await resp.json()
@@ -244,3 +245,9 @@ class EmailModule:
             "temp-mail.org",
         }
         return domain in disposable_domains
+
+    async def collect(self, target: str, input_type: str = "email") -> CollectorResult:
+        data = await self._gather(target, input_type)
+        if isinstance(data, dict) and set(data) == {"error"}:
+            return self.fail(str(data["error"]))
+        return self.ok(data)
