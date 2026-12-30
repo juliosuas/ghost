@@ -18,7 +18,7 @@ That extra matches CI (pytest and ruff). `make dev` also installs the optional `
 
 Copy `.env.example` to `.env` only when you need local keys. Do not commit `.env`, databases, or generated reports.
 
-The supported CLI entrypoint is `python3 -m ghost`.
+The supported CLI entrypoint is `python3 -m ghost`. Ghost 1.0.0 keeps that command. Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you change storage or import validation.
 
 ## Ruff and pytest
 
