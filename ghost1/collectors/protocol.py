@@ -179,7 +179,8 @@ class AiohttpHttp:
                 allow_redirects=allow_redirects,
             ) as resp:
                 body = b"" if method == "HEAD" else await resp.read()
-                return HttpResponse(status=resp.status, headers=dict(resp.headers), body=body)
+                raw_headers = getattr(resp, "headers", {}) or {}
+                return HttpResponse(status=resp.status, headers=dict(raw_headers), body=body)
 
 
 class DnspythonDns:

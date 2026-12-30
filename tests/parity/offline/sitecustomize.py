@@ -12,6 +12,7 @@ import aiohttp
 
 class _OfflineResponse:
     status = 404
+    headers = {}
 
     async def __aenter__(self):
         return self

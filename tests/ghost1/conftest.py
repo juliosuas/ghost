@@ -13,6 +13,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_CASE = REPO_ROOT / "examples" / "sample-username-case.json"
 SAMPLE_CASE_ID = "a1b2c3d4-e5f6-4789-8abc-def012345678"
+OFFLINE_HOOKS = REPO_ROOT / "tests" / "parity" / "offline"
 
 
 def run_ghost1(
@@ -23,12 +24,16 @@ def run_ghost1(
     extra_env: dict[str, str | None] | None = None,
     timeout: int = 30,
     stdin: str | None = None,
+    offline: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
     env["GHOST_HOME"] = str(home)
     env.pop("DATABASE_URL", None)
     existing = env.get("PYTHONPATH", "")
-    env["PYTHONPATH"] = str(REPO_ROOT) + (os.pathsep + existing if existing else "")
+    prefix = str(REPO_ROOT)
+    if offline:
+        prefix = str(OFFLINE_HOOKS) + os.pathsep + prefix
+    env["PYTHONPATH"] = prefix + (os.pathsep + existing if existing else "")
     if extra_env:
         for key, value in extra_env.items():
             if value is None:

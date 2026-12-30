@@ -1,8 +1,4 @@
-"""Minimal Ghost 1.0 CLI for case-file commands and local ingest.
-
-List, show, export, import, delete, and ingest match the public case-file
-contract. Other commands report that they are not in this slice yet.
-"""
+"""Ghost 1.0 CLI for investigations, doctor, case files, and local ingest."""
 
 from __future__ import annotations
 
@@ -15,17 +11,37 @@ import click
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Confirm
+from rich.prompt import Confirm, Prompt
 from rich.table import Table
+from rich.tree import Tree
 
 from ghost1.config import ConfigError
-from ghost1.domain import IMPORT_REQUIRED_KEYS, Case, case_id_text, is_safe_case_id
+from ghost1.doctor import has_error, run_doctor_checks, summarize_doctor_checks
+from ghost1.domain import IMPORT_REQUIRED_KEYS, Case, InvestigationRequest, case_id_text, is_safe_case_id
 from ghost1.ingest import IngestError, ingest_file
+from ghost1.investigate import investigate as run_investigation
+from ghost1.investigate import parse_module_list, resolve_input_type, select_modules
 from ghost1.runtime import Runtime, build_runtime
 
 console = Console()
 
-SLICE_MESSAGE = "This command is not in the ghost1 storage slice yet."
+BANNER = r"""
+ ██████╗ ██╗  ██╗ ██████╗ ███████╗████████╗
+██╔════╝ ██║  ██║██╔═══██╗██╔════╝╚══██╔══╝
+  ██║  ███╗███████║██║   ██║███████╗   ██║
+  ██║   ██║██╔══██║██║   ██║╚════██║   ██║
+  ╚██████╔╝██║  ██║╚██████╔╝███████║   ██║
+   ╚═════╝ ╚═╝  ╚═╝ ╚═════╝ ╚══════╝   ╚═╝
+     Local OSINT case files + provenance
+""".strip("\n")
+
+DISCLAIMER = (
+    "LEGAL DISCLAIMER: This tool is for authorized use only. Unauthorized "
+    "surveillance, stalking, or privacy violation is illegal. You are solely "
+    "responsible for lawful use."
+)
+
+DEFAULT_SCOPE = "authorized CLI investigation"
 
 
 def _runtime() -> Runtime:
@@ -34,6 +50,11 @@ def _runtime() -> Runtime:
 
 def _init_store(runtime: Runtime) -> None:
     runtime.store.init()
+
+
+def _print_banner() -> None:
+    console.print(Panel(BANNER, border_style="green"))
+    console.print(Panel(DISCLAIMER, border_style="yellow"))
 
 
 def _find_case(runtime: Runtime, investigation_id: str) -> Case | str | None:
@@ -106,9 +127,149 @@ def _validate_import_payload(case_data: Any) -> dict[str, Any]:
     return payload
 
 
-@click.group()
-def cli() -> None:
+def _print_findings(findings: dict[str, Any]) -> None:
+    tree = Tree("Investigation Findings")
+    for name in sorted(findings):
+        branch = tree.add(name)
+        payload = findings[name]
+        if isinstance(payload, dict):
+            for key, value in payload.items():
+                branch.add(f"{key}: {value}")
+        else:
+            branch.add(str(payload))
+    console.print(tree)
+
+
+def _execute_investigation(
+    *,
+    target: str,
+    input_type: str,
+    modules: str | None,
+    output: str | None,
+    report_format: str,
+    no_ai: bool,
+    scope: str,
+    authorized: bool,
+) -> None:
+    runtime = _runtime()
+    _init_store(runtime)
+    request = InvestigationRequest(
+        target=target,
+        input_type=input_type or "auto",
+        modules=parse_module_list(modules),
+        scope=scope or DEFAULT_SCOPE,
+        authorized_use=authorized,
+        use_ai=not no_ai,
+    )
+    resolved_type = resolve_input_type(request.target, request.input_type)
+    selected = select_modules(request, runtime.collectors, runtime.config.enabled_modules)
+    ai_label = "disabled" if no_ai else "enabled when configured"
+    _print_banner()
+    console.print(
+        Panel(
+            f"TARGET: {request.target}\n"
+            f"TYPE: {input_type or resolved_type}\n"
+            f"MODULES: {modules if modules else (', '.join(selected) or 'none')}\n"
+            f"AI: {ai_label}\n"
+            f"SCOPE: {request.scope}\n"
+            f"AUTHORIZED: {'yes' if authorized else 'not acknowledged'}",
+            title="INVESTIGATION STARTING",
+            border_style="green",
+        )
+    )
+    result = run_investigation(request, runtime.collectors, runtime.config)
+    payload = result.to_dict()
+    console.print(Panel(result.summary, title="EXECUTIVE SUMMARY", border_style="green"))
+    console.print(Panel(f"Risk Score: {result.risk_score:.0%}", border_style="green"))
+    _print_findings(payload.get("findings") or {})
+    written = runtime.reporter.generate(result, report_format or "html", output)
+    console.print(Panel(f"Report saved to: {written}", border_style="green"))
+
+
+def _interactive_loop() -> None:
+    _print_banner()
+    choices = {
+        "1": ("username", None),
+        "2": ("email", None),
+        "3": ("phone", None),
+        "4": ("domain", None),
+        "5": ("image", None),
+        "6": ("auto", None),
+        "7": ("auto", "custom"),
+    }
+    while True:
+        console.print(Panel("INVESTIGATION MENU", border_style="green"))
+        console.print("  [1]      Username Investigation")
+        console.print("  [2]      Email Investigation")
+        console.print("  [3]      Phone Number Investigation")
+        console.print("  [4]      Domain Investigation")
+        console.print("  [5]      Image Analysis")
+        console.print("  [6]      Full Investigation (all modules)")
+        console.print("  [7]      Custom Module Selection")
+        console.print("  [0]      Exit")
+        option = Prompt.ask("Select option", choices=["0", "1", "2", "3", "4", "5", "6", "7"], default="1")
+        if option == "0":
+            return
+        target = Prompt.ask("Enter target")
+        if not target.strip():
+            console.print("[dim]Target is required.[/dim]")
+            continue
+        input_type, mode = choices[option]
+        modules = None
+        if mode == "custom":
+            runtime = _runtime()
+            enabled = ", ".join(runtime.config.enabled_modules)
+            console.print(f"Enabled modules: {enabled}")
+            modules = Prompt.ask("Comma-separated modules")
+        _execute_investigation(
+            target=target.strip(),
+            input_type=input_type,
+            modules=modules,
+            output=None,
+            report_format="html",
+            no_ai=False,
+            scope=DEFAULT_SCOPE,
+            authorized=False,
+        )
+
+
+@click.group(invoke_without_command=True)
+@click.option("-t", "--target", default=None, help="Investigation target")
+@click.option("-T", "--type", "input_type", default="auto", help="Input type: username/email/phone/domain/image/auto")
+@click.option("-m", "--modules", default=None, help="Comma-separated modules to run")
+@click.option("-o", "--output", default=None, help="Output file path")
+@click.option("-f", "--format", "report_format", default="html", help="Report format: html/pdf/json/markdown")
+@click.option("--no-ai", is_flag=True, help="Disable OpenAI calls and use deterministic heuristic analysis")
+@click.option("--scope", default=DEFAULT_SCOPE, help="Authorized scope/purpose recorded in report provenance")
+@click.option("--authorized", is_flag=True, help="Acknowledge this investigation is authorized")
+@click.pass_context
+def cli(
+    ctx: click.Context,
+    target: str | None,
+    input_type: str,
+    modules: str | None,
+    output: str | None,
+    report_format: str,
+    no_ai: bool,
+    scope: str,
+    authorized: bool,
+) -> None:
     """Ghost — local authorized OSINT case files + provenance."""
+    if ctx.invoked_subcommand is not None:
+        return
+    if target:
+        _execute_investigation(
+            target=target,
+            input_type=input_type,
+            modules=modules,
+            output=output,
+            report_format=report_format,
+            no_ai=no_ai,
+            scope=scope,
+            authorized=authorized,
+        )
+        return
+    _interactive_loop()
 
 
 @cli.command(name="list")
@@ -247,28 +408,104 @@ def delete_case(investigation_id: str, yes: bool) -> None:
         raise click.ClickException(f"Could not delete case {investigation.id}")
 
 
-def _not_in_slice() -> None:
-    raise click.ClickException(SLICE_MESSAGE)
-
-
 @cli.command()
-@click.argument("target", required=False)
-def investigate(target: str | None) -> None:
-    """Investigation is not available in this storage slice."""
-    _not_in_slice()
+@click.argument("target")
+@click.option("-T", "--type", "input_type", default="auto", help="Input type: username/email/phone/domain/image/auto")
+@click.option("-m", "--modules", default=None, help="Comma-separated modules")
+@click.option("-o", "--output", default=None, help="Output file path")
+@click.option("-f", "--format", "report_format", default="html", help="Report format: html/pdf/json/markdown")
+@click.option("--no-ai", is_flag=True, help="Disable OpenAI calls and use deterministic heuristic analysis")
+@click.option(
+    "--scope", default=DEFAULT_SCOPE, show_default=True, help="Authorized scope/purpose recorded in report provenance"
+)
+@click.option("--authorized", is_flag=True, help="Acknowledge this investigation is authorized")
+def investigate(
+    target: str,
+    input_type: str,
+    modules: str | None,
+    output: str | None,
+    report_format: str,
+    no_ai: bool,
+    scope: str,
+    authorized: bool,
+) -> None:
+    """Run an investigation on a target."""
+    _execute_investigation(
+        target=target,
+        input_type=input_type,
+        modules=modules,
+        output=output,
+        report_format=report_format,
+        no_ai=no_ai,
+        scope=scope,
+        authorized=authorized,
+    )
 
 
 @cli.command()
 def interactive() -> None:
-    """Interactive mode is not available in this storage slice."""
-    _not_in_slice()
+    """Launch interactive investigation mode."""
+    _interactive_loop()
 
 
 @cli.command()
-@click.option("--json", "as_json", is_flag=True)
+@click.option("--json", "as_json", is_flag=True, help="Emit machine-readable readiness JSON")
 def doctor(as_json: bool) -> None:
-    """Doctor is not available in this storage slice."""
-    _not_in_slice()
+    """Check local Ghost configuration, optional capabilities, and exposure gates.
+
+    Fail-closed (exit 1, JSON ok=false) when:
+
+      GHOST_SECRET_KEY  missing or equal to ghost-dev-key / example placeholders
+      GHOST_HOST        set to anything other than 127.0.0.1 or localhost
+                        (unset is OK for CLI-only; 0.0.0.0 / public binds fail)
+      GHOST_API_TOKEN   empty (API readiness)
+
+    These gates do not block CLI-only `investigate --authorized --no-ai`, which
+    never starts Flask.
+    """
+    try:
+        runtime = _runtime()
+    except ConfigError as exc:
+        if as_json:
+            payload = {
+                "ok": False,
+                "error_count": 1,
+                "warning_count": 0,
+                "checks": [
+                    {
+                        "name": "database",
+                        "ok": False,
+                        "detail": str(exc),
+                        "severity": "error",
+                    }
+                ],
+            }
+            click.echo(json.dumps(payload, indent=2))
+        else:
+            click.echo(str(exc), err=True)
+        raise SystemExit(1) from None
+
+    checks = run_doctor_checks(runtime, runtime.environ)
+    summary = summarize_doctor_checks(checks)
+    if as_json:
+        click.echo(json.dumps(summary.to_dict(), indent=2))
+    else:
+        _print_banner()
+        table = Table(title="Ghost Doctor", box=box.ROUNDED, border_style="green")
+        table.add_column("Check")
+        table.add_column("Status")
+        table.add_column("Detail", overflow="fold")
+        for check in checks:
+            if check.ok:
+                status = "OK"
+            elif check.severity == "warn":
+                status = "WARN"
+            else:
+                status = "FAIL"
+            table.add_row(check.name, status, check.detail)
+        console.print(table)
+    if has_error(checks):
+        raise SystemExit(1)
 
 
 @cli.command()
