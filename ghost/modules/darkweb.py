@@ -37,7 +37,7 @@ class DarkWebCollector(BaseCollector):
         try:
             async with self.session() as session:
                 url = f"https://ahmia.fi/search/?q={query}"
-                headers = {"User-Agent": self.config.user_agent}
+                headers = self.headers()
                 async with session.get(url, headers=headers) as resp:
                     if resp.status == 200:
                         text = await resp.text()

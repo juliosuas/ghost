@@ -118,7 +118,7 @@ class EmailCollector(BaseCollector):
         async with self.session() as session:
             for name, url in services:
                 try:
-                    headers = {"User-Agent": self.config.user_agent}
+                    headers = self.headers()
                     async with session.get(url.format(email), headers=headers) as resp:
                         if resp.status == 200:
                             data = await resp.json()

@@ -68,7 +68,7 @@ class SocialCollector(BaseCollector):
         url = f"https://www.instagram.com/{username}/"
         try:
             async with self.session() as session:
-                headers = {"User-Agent": self.config.user_agent}
+                headers = self.headers()
                 async with session.get(url, headers=headers) as resp:
                     if resp.status == 200:
                         return {
@@ -117,7 +117,7 @@ class SocialCollector(BaseCollector):
         try:
             async with self.session() as session:
                 url = f"https://x.com/{username}"
-                headers = {"User-Agent": self.config.user_agent}
+                headers = self.headers()
                 async with session.get(url, headers=headers, allow_redirects=False) as resp:
                     return {
                         "found": resp.status == 200,
@@ -159,7 +159,7 @@ class SocialCollector(BaseCollector):
         url = f"https://www.tiktok.com/@{username}"
         try:
             async with self.session() as session:
-                headers = {"User-Agent": self.config.user_agent}
+                headers = self.headers()
                 async with session.get(url, headers=headers) as resp:
                     if resp.status == 200:
                         return {
@@ -205,7 +205,7 @@ class SocialCollector(BaseCollector):
         url = f"https://www.linkedin.com/in/{username}"
         try:
             async with self.session() as session:
-                headers = {"User-Agent": self.config.user_agent}
+                headers = self.headers()
                 async with session.get(url, headers=headers, allow_redirects=False) as resp:
                     return {
                         "found": resp.status == 200,

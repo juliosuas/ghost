@@ -9,6 +9,9 @@ The package version in `pyproject.toml` is **1.0.0**. There is no GitHub release
 ### Changed
 
 - Ghost 1.0.0 is a rewrite of the 0.1.0 case-file tool. CLI commands, the Python investigator, the Flask API, collectors, ingest, reports, authorization, and provenance stay the same.
+- Storage is an explicit `SqliteStore`. The process-wide `DB_PATH` and `ghost.backend.db` module are gone.
+- Collectors implement a shared `Collector` contract and return `CollectorResult`.
+- `ReportGenerator` takes an investigations directory. Config no longer exposes `DATA_DIR` through module `getattr`.
 - Importing `ghost.core.config` no longer creates the home directory or copies a legacy database. The CLI, API, and doctor open storage on first use.
 - `ghost import` parses the file through `Case.from_mapping`. A malformed file exits 1 with a clean error and writes nothing.
 - `--no-ai` copies config and clears the OpenAI key on that copy. It does not mutate the process-global config.

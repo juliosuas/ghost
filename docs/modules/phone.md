@@ -11,3 +11,23 @@ Findings from a successful parse include the formatted number fields plus `spam_
 This collector is on by default for phone inputs.
 
 Tests use synthetic numbers. They do not call live carrier or messaging services.
+
+## Inputs
+
+One phone number. Spaces, hyphens, and parentheses are stripped. A number without `+` is treated as a United States number.
+
+## Outputs
+
+Parsed number fields, plus `spam_check` and `social_media`. An invalid number returns `error` and `input`.
+
+## Sources
+
+The `phonenumbers` library, a public number-validation lookup, and HEAD requests to Telegram and WhatsApp URL patterns.
+
+## Limits
+
+Signal has no public lookup. The collector does not add carrier APIs beyond the existing probes.
+
+## Failure behavior
+
+A parse failure returns an error payload. Network probe failures are skipped. The parsed fields still return when parsing succeeds.

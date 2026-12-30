@@ -9,3 +9,23 @@ Findings include `domain`, `whois`, `dns`, `subdomains`, `tech_stack`, `ssl`, an
 This collector is on by default for domain inputs. Default domain routing also runs the geolocation collector.
 
 Tests use synthetic hostnames such as `example.com`. They do not depend on live DNS or WHOIS answers.
+
+## Inputs
+
+One hostname or URL. Scheme and path are removed. The remainder is lowercased.
+
+## Outputs
+
+`domain`, `whois`, `dns`, `subdomains`, `tech_stack`, `ssl`, `wayback`.
+
+## Sources
+
+WHOIS, DNS, crt.sh certificate transparency, a short common subdomain list, the site's HTTP response, the TLS certificate on port 443, and the Wayback Machine.
+
+## Limits
+
+Subdomain enumeration is certificate transparency plus a fixed common-name list. It is not a full brute force.
+
+## Failure behavior
+
+A failed sub-check stores `error` on that section. The other sections still return.
