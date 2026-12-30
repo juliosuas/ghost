@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ghost.core.config import config
+from ghost.core.models import Case
 from ghost.core.correlator import Correlator
 from ghost.core.report_generator import ReportGenerator
 from ghost.modules.username import UsernameModule
@@ -48,7 +49,11 @@ def _detect_input_type(target: str) -> str:
 
 
 class Investigation:
-    """Represents a single investigation with all collected data."""
+    """Represents a single investigation with all collected data.
+
+    Ghost 1.0 keeps this name for the Python API. ``Case`` in
+    ``ghost.core.models`` is the typed import and storage shape.
+    """
 
     def __init__(self, target: str, input_type: str, scope: str = "", authorized_use: bool = False):
         self.id = str(uuid.uuid4())
@@ -67,22 +72,22 @@ class Investigation:
         self.errors: list = []
 
     def to_dict(self) -> dict:
-        return {
-            "id": self.id,
-            "target": self.target,
-            "input_type": self.input_type,
-            "scope": self.scope,
-            "authorized_use": self.authorized_use,
-            "started_at": self.started_at.isoformat(),
-            "completed_at": self.completed_at.isoformat() if self.completed_at else None,
-            "status": self.status,
-            "findings": self.findings,
-            "correlations": self.correlations,
-            "ai_analysis": self.ai_analysis,
-            "summary": self.summary,
-            "risk_score": self.risk_score,
-            "errors": self.errors,
-        }
+        return Case(
+            id=self.id,
+            target=self.target,
+            input_type=self.input_type,
+            scope=self.scope,
+            authorized_use=self.authorized_use,
+            status=self.status,
+            started_at=self.started_at.isoformat(),
+            completed_at=self.completed_at.isoformat() if self.completed_at else None,
+            summary=self.summary,
+            risk_score=self.risk_score,
+            errors=list(self.errors),
+            findings=self.findings,
+            correlations=self.correlations,
+            ai_analysis=self.ai_analysis,
+        ).to_dict()
 
 
 class GhostInvestigator:
