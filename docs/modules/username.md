@@ -1,3 +1,13 @@
 # Username collector
 
-Checks whether a handle returns the expected HTTP status on the built-in platform list. Optional Sherlock runs when the `sherlock` binary is on `PATH`. This collector does not wrap Maigret. Import a Maigret report with `ghost ingest`.
+The username collector checks whether a handle is present on 70 built-in platforms. Each check is an HTTP GET against a profile URL template. A match is the expected status code for that platform. Some platforms follow redirects.
+
+The collector strips surrounding whitespace and keeps the original casing. If the target contains `@`, it uses the part after the last `@`.
+
+When the `sherlock` binary is on `PATH`, the collector also runs Sherlock for extra coverage. If Sherlock is missing, findings record `available: false` and the built-in checks still run.
+
+Findings include `username`, `platforms_checked`, `profiles`, `found_count`, `not_found_count`, `errors`, and `sherlock`. Each found profile stores `platform`, `url`, and the HTTP `status`.
+
+This collector is on by default for username, email, and name inputs.
+
+Tests mock HTTP and do not contact live sites. The sample case `examples/sample-username-case.json` uses `demo_user` and `*.example.com` URLs.

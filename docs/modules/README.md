@@ -1,16 +1,29 @@
 # Collectors
 
-Ghost ships eight collectors. Default investigations run username, email, phone, domain, image, and geolocation according to the input type. `social` and `darkweb` are experimental and run only when named in `--modules`.
+Ghost collectors live in `ghost/modules/`. Each collector implements `async run(target, input_type)` and returns a findings dict. `GhostInvestigator` stores that dict under the collector name on the case.
 
-| Collector | Page |
+Default investigations use `Config.enabled_modules`: username, email, phone, domain, image, and geolocation. Input-type routing is:
+
+| Input type | Default collectors |
 |---|---|
-| username | [username.md](username.md) |
-| email | [email.md](email.md) |
-| phone | [phone.md](phone.md) |
-| domain | [domain.md](domain.md) |
-| image | [image.md](image.md) |
-| geolocation | [geolocation.md](geolocation.md) |
-| social | [social.md](social.md) |
-| darkweb | [darkweb.md](darkweb.md) |
+| username | username |
+| email | email, username |
+| phone | phone |
+| domain | domain, geolocation |
+| image | image |
+| name | username |
 
-Tests and examples use synthetic targets such as `demo_user`. Do not point collectors at a person without authorization.
+Social and darkweb are experimental. They are off by default. They are not in `enabled_modules` and not in input-type routing. Opt in with `--modules social` or `--modules darkweb`, or by naming them in an explicit module list. An explicit list runs even when the collector is not in `enabled_modules`.
+
+Tests use synthetic data only. Sample cases use `demo_user` and `*.example.com` URLs. Collector tests mock HTTP. Ingest tests read local fixtures under `tests/fixtures/ingest/`. The suite does not call live sites.
+
+| Collector | Page | Default |
+|---|---|---|
+| Username | [username.md](username.md) | on |
+| Email | [email.md](email.md) | on |
+| Phone | [phone.md](phone.md) | on |
+| Domain | [domain.md](domain.md) | on |
+| Image | [image.md](image.md) | on |
+| Geolocation | [geolocation.md](geolocation.md) | on |
+| Social | [social.md](social.md) | experimental, off |
+| Darkweb | [darkweb.md](darkweb.md) | experimental, off |
