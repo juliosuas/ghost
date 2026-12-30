@@ -16,7 +16,7 @@
 
 Sherlock finds accounts. Ghost turns them into a case file you can defend.
 
-[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Coming next](#coming-next) · [Contributing](#-contributing) · [Security](SECURITY.md)
+[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Contributing](#-contributing) · [Security](SECURITY.md)
 
 ---
 
@@ -47,7 +47,7 @@ Compared with general OSINT suites (Maltego, SpiderFoot, Recon-ng), Ghost's curr
 
 ## 📸 Screenshots
 
-A terminal demo GIF belongs at [`docs/screenshots/demo.gif`](docs/screenshots/demo.gif) once captured from the [self-audit walkthrough](docs/self-audit-demo.md). That file is not in the repo yet (placeholder path only — see [`docs/screenshots/README.md`](docs/screenshots/README.md)). Until then, these SVG captures show the CLI:
+The terminal demo GIF at [`docs/screenshots/demo.gif`](docs/screenshots/demo.gif) uses the synthetic sample case. See [`docs/screenshots/README.md`](docs/screenshots/README.md). More CLI captures:
 
 <div align="center">
   <img src="docs/screenshots/doctor.svg" width="48%" alt="Ghost doctor command">
@@ -146,7 +146,7 @@ A pip or pipx install does **not** keep the SQLite database or investigation rep
 
 On Linux the platformdirs default is `~/.local/share/ghost`. The home directory is created mode `0700` and the database file mode `0600`. Override the home with `GHOST_HOME=/var/lib/ghost` (or any absolute path). A relative `GHOST_HOME` is resolved against the process working directory; `ghost doctor` warns when that happens. `DATABASE_URL` overrides only the database file and takes precedence over `GHOST_HOME`. `ghost doctor` prints the resolved data path and which of `DATABASE_URL`, `GHOST_HOME`, or `platformdirs` won.
 
-Importing `ghost.core.config` calls `prepare_storage()` immediately. That creates the home directory and, when allowed, copies a legacy database before the CLI or API uses those paths.
+Importing `ghost.core.config` does not create the home directory. The CLI, API, and doctor call `ensure_storage()` on first use. That creates the home and, when allowed, copies a legacy database.
 
 If a previous install left `ghost.db` inside the package, Ghost copies it with the SQLite backup API (so uncheckpointed WAL data is included) into the new location once — only when the new file is absent and `DATABASE_URL` is unset. The original file is left in place and is never overwritten. Investigation reports that are still under the package `investigations/` directory are not migrated; `ghost doctor` warns when those files are present.
 
@@ -276,7 +276,7 @@ HTML and Markdown reports escape every imported field. Profile links are rendere
 │   ├── backend/     # Flask REST API and SQLite case store
 │   └── templates/   # HTML report templates
 ├── examples/        # Redacted sample case + expected report snippet
-├── docs/            # Self-audit demo, storage contract, screenshots
+├── docs/            # Architecture, migration, module notes, screenshots
 └── tests/           # pytest suite (CI)
 ```
 
@@ -290,11 +290,7 @@ scheduled monitoring) is **out of scope** and is not being worked on.
 Welcome work: reliability, tests, documentation, and honest calibration of the
 existing collectors.
 
-## Coming next
-
-Open pull requests. These files are not in the tree this README describes.
-
-- [#24](https://github.com/juliosuas/ghost/pull/24) — the terminal demo GIF at `docs/screenshots/demo.gif`.
+See [architecture](docs/ARCHITECTURE.md), [migration from 0.1.0](docs/MIGRATION.md), and [collector notes](docs/modules/README.md).
 
 ## 🤝 Contributing
 
