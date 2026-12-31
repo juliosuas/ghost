@@ -276,3 +276,19 @@ class TestSummarizerFallback:
         assert "johndoe" in result
         assert "username" in result
         assert "LOW" in result
+
+
+class TestGeolocationModule:
+    """Tests for the geolocation module."""
+
+    async def test_run_returns_error_when_target_does_not_resolve(self):
+        from ghost.modules.geolocation import GeolocationModule
+
+        module = GeolocationModule(Config())
+        module._resolve_to_ip = AsyncMock(return_value=None)
+
+        result = await module.run("demo.invalid")
+
+        assert result["resolved_ip"] is None
+        assert result["geolocation"] == {"error": "No IP"}
+        assert result["shodan"] == {"error": "No IP"}

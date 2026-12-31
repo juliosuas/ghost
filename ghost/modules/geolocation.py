@@ -20,9 +20,12 @@ class GeolocationModule:
         # Resolve domain to IP if needed
         ip = await self._resolve_to_ip(target)
 
+        async def no_ip() -> dict:
+            return {"error": "No IP"}
+
         results = await asyncio.gather(
-            self._ip_geolocation(ip) if ip else asyncio.coroutine(lambda: {"error": "No IP"})(),
-            self._shodan_lookup(ip) if ip else asyncio.coroutine(lambda: {"error": "No IP"})(),
+            self._ip_geolocation(ip) if ip else no_ip(),
+            self._shodan_lookup(ip) if ip else no_ip(),
             return_exceptions=True,
         )
 
