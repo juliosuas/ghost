@@ -114,7 +114,7 @@ class UsernameCollector:
             async with limit:
                 try:
                     response = await self.ports.http.get(url, headers=headers, allow_redirects=follow)
-                except asyncio.TimeoutError:
+                except (asyncio.TimeoutError, TimeoutError):
                     errors.append({"platform": name, "error": "timeout"})
                     return
                 except Exception as exc:
