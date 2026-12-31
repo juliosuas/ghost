@@ -14,8 +14,20 @@ UNSAFE_IDS = ["../../escaped", "..", ".", "a/b", "a\\b"]
 def test_help_lists_case_commands(ghost_home):
     result = run_ghost1(["--help"], home=ghost_home)
     assert result.returncode == 0, result.stderr
-    for command in ("list", "show", "export", "import", "delete"):
+    for command in (
+        "investigate",
+        "interactive",
+        "doctor",
+        "list",
+        "show",
+        "export",
+        "import",
+        "ingest",
+        "delete",
+    ):
         assert command in result.stdout
+    for flag in ("--type", "--modules", "--output", "--format", "--no-ai", "--scope", "--authorized"):
+        assert flag in result.stdout
 
 
 def test_list_on_fresh_home_is_empty_json(ghost_home):
@@ -206,8 +218,21 @@ def test_delete_without_yes_on_non_tty_leaves_case(ghost_home):
     assert len(listed) == 1
 
 
-def test_unimplemented_command_reports_slice(ghost_home):
-    result = run_ghost1(["investigate", "demo_user"], home=ghost_home)
-    combined = result.stdout + result.stderr
-    assert result.returncode != 0
-    assert "not in the ghost1 storage slice yet" in combined
+def test_investigate_help_lists_flags(ghost_home):
+    result = run_ghost1(["investigate", "--help"], home=ghost_home)
+    assert result.returncode == 0, result.stderr
+    for flag in ("--type", "--modules", "--output", "--format", "--no-ai", "--scope", "--authorized"):
+        assert flag in result.stdout
+    assert "TARGET" in result.stdout
+
+
+def test_doctor_help_names_exposure_gates(ghost_home):
+    result = run_ghost1(["doctor", "--help"], home=ghost_home)
+    assert result.returncode == 0, result.stderr
+    for needle in ("GHOST_SECRET_KEY", "GHOST_HOST", "GHOST_API_TOKEN", "investigate"):
+        assert needle in result.stdout
+
+
+def test_interactive_help(ghost_home):
+    result = run_ghost1(["interactive", "--help"], home=ghost_home)
+    assert result.returncode == 0, result.stderr
