@@ -1,7 +1,8 @@
 """Local readiness checks for Ghost configuration and exposure gates.
 
 Doctor reads live environ values for ``GHOST_SECRET_KEY``, ``GHOST_HOST``,
-and ``GHOST_API_TOKEN`` so unset host stays distinct from the Flask default.
+``GHOST_API_TOKEN``, and ``GHOST_CORS_ORIGINS`` so unset host stays distinct
+from the Flask default and open CORS policies fail closed.
 It does not start Flask and does not block CLI investigate.
 """
 
@@ -12,6 +13,7 @@ import shutil
 import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
+from urllib.parse import urlparse
 
 from ghost.config import env_value, is_insecure_secret_key
 from ghost.domain import DoctorCheck, DoctorReport
@@ -112,6 +114,49 @@ def _token_check(environ: Mapping[str, str]) -> DoctorCheck:
     return DoctorCheck(name="GHOST_API_TOKEN", ok=True, detail="set", severity="error")
 
 
+def _is_loopback_origin(origin: str) -> bool:
+    candidate = origin.strip()
+    if not candidate or candidate == "*":
+        return False
+    parsed = urlparse(candidate)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    return _normalize_host(parsed.hostname) in LOOPBACK_HOSTS
+
+
+def _cors_check(environ: Mapping[str, str]) -> DoctorCheck:
+    value = env_value(environ, "GHOST_CORS_ORIGINS")
+    if value is None:
+        return DoctorCheck(
+            name="CORS policy",
+            ok=True,
+            detail="loopback-only (127.0.0.1 / localhost)",
+            severity="error",
+        )
+    origins = [item.strip() for item in value.split(",") if item.strip()]
+    if not origins:
+        return DoctorCheck(
+            name="CORS policy",
+            ok=True,
+            detail="loopback-only (127.0.0.1 / localhost)",
+            severity="error",
+        )
+    unsafe = [origin for origin in origins if not _is_loopback_origin(origin)]
+    if unsafe:
+        return DoctorCheck(
+            name="CORS policy",
+            ok=False,
+            detail=f"unsafe origin(s): {', '.join(unsafe)}; wildcard '*' and non-loopback origins are refused",
+            severity="error",
+        )
+    return DoctorCheck(
+        name="CORS policy",
+        ok=True,
+        detail=f"loopback-only ({', '.join(origins)})",
+        severity="error",
+    )
+
+
 def run_doctor_checks(
     runtime: object,
     environ: Mapping[str, str],
@@ -123,6 +168,7 @@ def run_doctor_checks(
         _secret_check(environ),
         _host_check(environ),
         _token_check(environ),
+        _cors_check(environ),
         DoctorCheck(
             name="OpenAI key",
             ok=bool(env_value(environ, "OPENAI_API_KEY") or runtime.config.openai_api_key),

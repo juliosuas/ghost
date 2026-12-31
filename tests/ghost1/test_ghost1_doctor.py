@@ -78,3 +78,36 @@ def test_secure_env_passes(tmp_path):
     assert summary.ok is True
     names = [check.name for check in checks]
     assert names[:4] == ["database", "GHOST_SECRET_KEY", "GHOST_HOST", "GHOST_API_TOKEN"]
+
+
+def test_open_cors_wildcard_fails_closed(tmp_path):
+    extra = dict(SECURE)
+    extra["GHOST_CORS_ORIGINS"] = "*"
+    runtime, environ = _runtime(tmp_path, extra)
+    checks = run_doctor_checks(runtime, environ)
+    cors = _check(checks, "CORS policy")
+    assert cors.ok is False
+    assert cors.severity == "error"
+    assert "*" in cors.detail
+    assert has_error(checks) is True
+
+
+def test_non_loopback_cors_origin_fails_closed(tmp_path):
+    extra = dict(SECURE)
+    extra["GHOST_CORS_ORIGINS"] = "http://127.0.0.1:5000,https://evil.example"
+    runtime, environ = _runtime(tmp_path, extra)
+    checks = run_doctor_checks(runtime, environ)
+    cors = _check(checks, "CORS policy")
+    assert cors.ok is False
+    assert "https://evil.example" in cors.detail
+    assert has_error(checks) is True
+
+
+def test_loopback_cors_origins_pass(tmp_path):
+    extra = dict(SECURE)
+    extra["GHOST_CORS_ORIGINS"] = "http://127.0.0.1:5000,http://localhost:5000"
+    runtime, environ = _runtime(tmp_path, extra)
+    checks = run_doctor_checks(runtime, environ)
+    cors = _check(checks, "CORS policy")
+    assert cors.ok is True
+    assert has_error(checks) is False

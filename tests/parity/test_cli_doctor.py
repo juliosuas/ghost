@@ -61,3 +61,15 @@ def test_doctor_json_passes_with_loopback_secret_and_token(ghost_home):
     assert _check(payload, "GHOST_SECRET_KEY")["ok"] is True
     assert _check(payload, "GHOST_HOST")["ok"] is True
     assert _check(payload, "GHOST_API_TOKEN")["ok"] is True
+
+
+def test_doctor_rejects_open_cors_wildcard(ghost_home):
+    env = dict(SECURE_ENV)
+    env["GHOST_CORS_ORIGINS"] = "*"
+    result = run_cli(["doctor", "--json"], home=ghost_home, extra_env=env)
+    assert result.returncode == 1
+    payload = load_json_output(result)
+    assert payload["ok"] is False
+    cors = _check(payload, "CORS policy")
+    assert cors["ok"] is False
+    assert "*" in cors["detail"]

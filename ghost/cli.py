@@ -502,6 +502,7 @@ def doctor(as_json: bool) -> None:
       GHOST_HOST        set to anything other than 127.0.0.1 or localhost
                         (unset is OK for CLI-only; 0.0.0.0 / public binds fail)
       GHOST_API_TOKEN   empty (API readiness)
+      GHOST_CORS_ORIGINS wildcard '*' or any non-loopback origin
 
     These gates do not block CLI-only `investigate --authorized --no-ai`,
     which never starts Flask.
