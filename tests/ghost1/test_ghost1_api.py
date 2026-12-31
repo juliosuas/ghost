@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from ghost1.api import create_app
-from ghost1.runtime import Runtime, build_runtime
+from ghost.api import create_app
+from ghost.runtime import Runtime, build_runtime
 from tests.ghost1.conftest import REPO_ROOT, SAMPLE_CASE, SAMPLE_CASE_ID
 from tests.ghost1.fakes import FakeCollector, registry_for
 
@@ -95,13 +95,13 @@ def _wait_for_completion(client, case_id: str, timeout: float = 10.0) -> dict:
 def test_importing_api_modules_does_not_open_storage(tmp_path, monkeypatch):
     home = tmp_path / "api-import-home"
     monkeypatch.setenv("GHOST_HOME", str(home))
-    import ghost1.api
-    import ghost1.backend.server
+    import ghost.api
+    import ghost.backend.server
 
-    assert ghost1.api.create_app is not None
-    assert ghost1.backend.server.main is not None
+    assert ghost.api.create_app is not None
+    assert ghost.backend.server.main is not None
     assert not home.exists()
-    assert not hasattr(ghost1.api, "app")
+    assert not hasattr(ghost.api, "app")
 
 
 def test_health_is_public_and_not_rate_limited(ghost_home, tmp_path):
@@ -394,7 +394,7 @@ def _server_env(home: Path, **extra: str) -> dict[str, str]:
 
 def test_server_refuses_to_start_without_secret(ghost_home):
     result = subprocess.run(
-        [sys.executable, "-m", "ghost1.backend.server"],
+        [sys.executable, "-m", "ghost.backend.server"],
         cwd=str(REPO_ROOT),
         env=_server_env(ghost_home, GHOST_PORT=str(_free_port()), GHOST_API_TOKEN=API_TOKEN),
         capture_output=True,
@@ -410,7 +410,7 @@ def test_server_refuses_to_start_without_secret(ghost_home):
 
 def test_server_refuses_insecure_secret_outside_debug(ghost_home):
     result = subprocess.run(
-        [sys.executable, "-m", "ghost1.backend.server"],
+        [sys.executable, "-m", "ghost.backend.server"],
         cwd=str(REPO_ROOT),
         env=_server_env(
             ghost_home,
@@ -430,7 +430,7 @@ def test_server_refuses_insecure_secret_outside_debug(ghost_home):
 
 def test_server_refuses_to_start_without_api_token(ghost_home):
     result = subprocess.run(
-        [sys.executable, "-m", "ghost1.backend.server"],
+        [sys.executable, "-m", "ghost.backend.server"],
         cwd=str(REPO_ROOT),
         env=_server_env(ghost_home, GHOST_PORT=str(_free_port()), GHOST_SECRET_KEY=API_SECRET),
         capture_output=True,
@@ -445,7 +445,7 @@ def test_server_refuses_to_start_without_api_token(ghost_home):
 
 def test_server_debug_still_requires_api_token(ghost_home):
     result = subprocess.run(
-        [sys.executable, "-m", "ghost1.backend.server"],
+        [sys.executable, "-m", "ghost.backend.server"],
         cwd=str(REPO_ROOT),
         env=_server_env(
             ghost_home,
@@ -463,7 +463,7 @@ def test_server_debug_still_requires_api_token(ghost_home):
 
 
 @pytest.fixture
-def live_ghost1_server(ghost_home):
+def live_ghost_server(ghost_home):
     port = _free_port()
     env = _server_env(
         ghost_home,
@@ -473,7 +473,7 @@ def live_ghost1_server(ghost_home):
         OPENAI_API_KEY="",
     )
     proc = subprocess.Popen(
-        [sys.executable, "-m", "ghost1.backend.server"],
+        [sys.executable, "-m", "ghost.backend.server"],
         cwd=str(REPO_ROOT),
         env=env,
         stdout=subprocess.PIPE,
@@ -486,7 +486,7 @@ def live_ghost1_server(ghost_home):
         while time.time() < deadline:
             if proc.poll() is not None:
                 output = proc.stdout.read() if proc.stdout else ""
-                raise RuntimeError(f"ghost1 API exited before becoming healthy:\n{output}")
+                raise RuntimeError(f"Ghost API exited before becoming healthy:\n{output}")
             try:
                 import urllib.request
 
@@ -497,7 +497,7 @@ def live_ghost1_server(ghost_home):
                 time.sleep(0.1)
         else:
             proc.terminate()
-            raise RuntimeError("ghost1 API did not become healthy")
+            raise RuntimeError("Ghost API did not become healthy")
         yield base_url
     finally:
         proc.terminate()
@@ -508,15 +508,15 @@ def live_ghost1_server(ghost_home):
             proc.wait(timeout=5)
 
 
-def test_live_ghost1_server_health_and_token_gate(live_ghost1_server):
+def test_live_ghost_server_health_and_token_gate(live_ghost_server):
     import urllib.error
     import urllib.request
 
-    with urllib.request.urlopen(live_ghost1_server + "/api/health", timeout=5) as response:
+    with urllib.request.urlopen(live_ghost_server + "/api/health", timeout=5) as response:
         assert response.status == 200
         assert json.loads(response.read().decode("utf-8")) == {"status": "ok"}
 
-    denied = urllib.request.Request(live_ghost1_server + "/api/investigations")
+    denied = urllib.request.Request(live_ghost_server + "/api/investigations")
     try:
         urllib.request.urlopen(denied, timeout=5)
         raise AssertionError("expected 401")
@@ -525,7 +525,7 @@ def test_live_ghost1_server_health_and_token_gate(live_ghost1_server):
         assert json.loads(exc.read().decode("utf-8"))["error"] == "unauthorized"
 
     allowed = urllib.request.Request(
-        live_ghost1_server + "/api/investigations",
+        live_ghost_server + "/api/investigations",
         headers={"X-Ghost-Token": API_TOKEN},
     )
     with urllib.request.urlopen(allowed, timeout=5) as response:

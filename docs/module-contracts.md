@@ -1,6 +1,6 @@
 # Ghost 1.0 module contracts
 
-Each planned `ghost1` module lists inputs, outputs, sources, limits, and failures. After cutover the same contracts apply under the `ghost` package name. Public CLI and API behavior is defined in `docs/behavioral-spec.md`.
+Each `ghost` module lists inputs, outputs, sources, limits, and failures. Public CLI and API behavior is defined in `docs/behavioral-spec.md`. User-facing module docs are in `docs/modules.md`.
 
 Shared rules:
 
@@ -9,19 +9,19 @@ Shared rules:
 - Collectors keep current data sources only.
 - Tests use synthetic data and mocks.
 
-## `ghost1.runtime`
+## `ghost.runtime`
 
-**Inputs:** environ mapping, optional cwd, optional clock.
+**Inputs:** environ mapping, optional cwd.
 
-**Outputs:** `Runtime` with `config`, `layout`, `store`, collector registry, reporter, doctor.
+**Outputs:** `Runtime` with `config`, `layout`, `store`, collector registry, reporter, and merged environ.
 
-**Sources:** `ghost1.config`, `ghost1.paths`, `ghost1.store`, collectors, reporter.
+**Sources:** `ghost.config`, `ghost.paths`, `ghost.store`, collectors, reporter.
 
 **Limits:** one runtime per process entry. No import-time storage preparation.
 
 **Failures:** `ConfigError` for unsupported `DATABASE_URL` or invalid port/rate-limit integers. CLI prints the message and exits non-zero. API server prints `Ghost API refused to start: ...` and exits non-zero.
 
-## `ghost1.domain`
+## `ghost.domain`
 
 **Inputs:** already-parsed field values.
 
@@ -33,7 +33,7 @@ Shared rules:
 
 **Failures:** constructors reject empty target where a request requires one. Case-id helper returns false rather than raising.
 
-## `ghost1.config`
+## `ghost.config`
 
 **Inputs:** environ mapping; optional dotenv files.
 
@@ -45,7 +45,7 @@ Shared rules:
 
 **Failures:** non-integer `GHOST_PORT` / rate-limit values raise `ConfigError`. Missing secrets are allowed in `Config` and rejected later by Flask validation or doctor.
 
-## `ghost1.paths`
+## `ghost.paths`
 
 **Inputs:** environ mapping, optional legacy database path, optional package investigations dir.
 
@@ -57,7 +57,7 @@ Shared rules:
 
 **Failures:** unsupported URL scheme → `ConfigError`. chmod / ownership / copy failures are logged and do not raise. Relative `GHOST_HOME` is resolved against cwd and later warned by doctor.
 
-## `ghost1.store`
+## `ghost.store`
 
 **Inputs:** database path; `Case` payloads; ingest attach requests; list limit/offset; case ids.
 
@@ -71,7 +71,7 @@ Shared rules:
 
 Does not persist `correlations`, `ai_analysis`, or report `provenance`.
 
-## `ghost1.ingest`
+## `ghost.ingest`
 
 **Inputs:** filesystem path, tool name `sherlock|maigret|holehe`, optional case selector, scope, authorized flag, optional ingest timestamp, `Store`.
 
@@ -85,7 +85,7 @@ Does not persist `correlations`, `ai_analysis`, or report `provenance`.
 
 Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manifest rejection) are those in the behavioral spec.
 
-## `ghost1.investigate`
+## `ghost.investigate`
 
 **Inputs:** `InvestigationRequest`, collector registry, analyzer, summarizer, optional progress callback, `Config`.
 
@@ -97,7 +97,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** collector exception → finding `{error}` plus `errors` entry; pipeline continues. Correlation/analysis/summary exceptions append to `errors`. The result status is still `completed` unless the caller aborts the process.
 
-## `ghost1.collectors.protocol`
+## `ghost.collectors.protocol`
 
 **Inputs:** target, input type, `Config`, I/O ports.
 
@@ -109,7 +109,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** return structured errors inside the finding or raise; investigator converts raises to `{error}`.
 
-## `ghost1.collectors.username`
+## `ghost.collectors.username`
 
 **Inputs:** username or email-like target.
 
@@ -121,7 +121,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** per-platform timeout/error entries; Sherlock missing → `{available: false, note: "sherlock not installed"}`.
 
-## `ghost1.collectors.email`
+## `ghost.collectors.email`
 
 **Inputs:** email target.
 
@@ -133,7 +133,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** per-section `{error}` objects; missing HIBP key → empty breaches and `api_available: false`; missing WHOIS → `whois_error`.
 
-## `ghost1.collectors.phone`
+## `ghost.collectors.phone`
 
 **Inputs:** phone target.
 
@@ -145,7 +145,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** parse error → `{error, input}`; probe failures omitted from lists.
 
-## `ghost1.collectors.domain`
+## `ghost.collectors.domain`
 
 **Inputs:** domain or URL.
 
@@ -157,7 +157,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** per-section `{error}`; DNS misses omitted.
 
-## `ghost1.collectors.image`
+## `ghost.collectors.image`
 
 **Inputs:** local path or `http(s)` URL.
 
@@ -169,7 +169,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** unloadable image → `{error: "Could not load image from ..."}`; missing face library → note and `face_count: null`.
 
-## `ghost1.collectors.geolocation`
+## `ghost.collectors.geolocation`
 
 **Inputs:** domain, host, or IPv4 target.
 
@@ -181,7 +181,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** unresolved host → geolocation/shodan `{error: "No IP"}`; missing Shodan key → `{available: false, note: ...}`.
 
-## `ghost1.collectors.social` (experimental)
+## `ghost.collectors.social` (experimental)
 
 **Inputs:** username target. Runs only when explicitly requested.
 
@@ -193,7 +193,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** per-platform `{found: false}` or `{error}`.
 
-## `ghost1.collectors.darkweb` (experimental)
+## `ghost.collectors.darkweb` (experimental)
 
 **Inputs:** target string. Runs only when explicitly requested.
 
@@ -205,7 +205,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** section `{error}` or empty lists; DeHashed always `{available: false, note: ...}`.
 
-## `ghost1.analyze`
+## `ghost.analyze`
 
 **Inputs:** target, input type, findings, correlations, `Config`, `use_ai`.
 
@@ -217,7 +217,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 **Failures:** LLM/JSON errors fall back to heuristic summary or `{error: ...}` analysis objects. Missing key uses heuristics and a note.
 
-## `ghost1.report`
+## `ghost.report`
 
 **Inputs:** investigation result or stored case; format; optional output path; `Layout`; template directory.
 
@@ -231,7 +231,7 @@ Format contracts (headers, Claimed-only Maigret, Holehe booleans, Sherlock manif
 
 JSON output always includes the frozen provenance key set.
 
-## `ghost1.doctor`
+## `ghost.doctor`
 
 **Inputs:** runtime or config+layout+store; live environ.
 
@@ -243,7 +243,7 @@ JSON output always includes the frozen provenance key set.
 
 **Failures:** error-severity failures make `ok` false. Doctor does not start Flask and does not block CLI investigate.
 
-## `ghost1.cli`
+## `ghost.cli`
 
 **Inputs:** argv, runtime, stdin for prompts.
 
@@ -255,7 +255,7 @@ JSON output always includes the frozen provenance key set.
 
 **Failures:** Click errors, non-zero exits listed in the behavioral spec. Malformed import/ingest writes nothing.
 
-## `ghost1.api`
+## `ghost.api`
 
 **Inputs:** HTTP requests, runtime.
 
@@ -263,13 +263,13 @@ JSON output always includes the frozen provenance key set.
 
 **Sources:** runtime store and investigator.
 
-**Limits:** token auth except `/api/health`; CORS localhost allow-list; in-memory rate limit; `authorized_use is True`; default list limit 50.
+**Limits:** token auth except `/api/health`; CORS localhost allow-list; in-memory rate limit; `authorized_use is True`; default list limit 50. `modules` must be a list of strings when present.
 
-**Failures:** 401 unauthorized; 429 rate limit; 400 policy/target errors; 404 missing case; startup refusal without secret/token.
+**Failures:** 401 unauthorized; 429 rate limit; 400 policy/target errors; 400 `modules must be a list of collector names` when `modules` is not a list of strings; 404 missing case; startup refusal without secret/token.
 
 Running-map status overlay applies only while the worker thread is alive.
 
-## `ghost1.backend.server`
+## `ghost.backend.server`
 
 **Inputs:** process environ.
 

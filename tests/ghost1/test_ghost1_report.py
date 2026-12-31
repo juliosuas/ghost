@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-from ghost1.domain import REPORT_PROVENANCE_KEYS
-from ghost1.paths import prepare_storage
-from ghost1.report import Reporter, build_provenance, linkable_url
+from ghost.domain import REPORT_PROVENANCE_KEYS
+from ghost.paths import prepare_storage
+from ghost.report import Reporter, build_provenance, linkable_url
 
 SAMPLE_CASE = Path(__file__).resolve().parents[2] / "examples" / "sample-username-case.json"
 XSS_NAME = "<script>alert(1)</script>"

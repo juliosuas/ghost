@@ -71,4 +71,4 @@ Ghost v2 is prioritizing trust before breadth. The demo should say:
 
 Avoid demoing a random person. Use your own public handle or another explicitly authorized test target.
 
-Redacted sample JSON/Markdown (fake `demo_user` / `alex.rivera.demo@example.com` only) lives in [`examples/`](../examples/). Pull request #24 adds [`docs/screenshots/demo.gif`](screenshots/demo.gif) from `import` / `list` / `show` / `export` on that sample.
+Redacted sample JSON/Markdown (fake `demo_user` / `alex.rivera.demo@example.com` only) lives in [`examples/`](../examples/). Run `bash examples/self-audit-demo.sh` to reproduce the offline walkthrough locally; the recorded captures live at [`docs/screenshots/demo.gif`](screenshots/demo.gif) and [`docs/screenshots/demo.cast`](screenshots/demo.cast).

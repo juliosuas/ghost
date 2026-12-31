@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ghost1.analyze import analyze, correlate, heuristic_analysis, heuristic_summary, summarize
-from ghost1.config import parse_config
+from ghost.analyze import analyze, correlate, heuristic_analysis, heuristic_summary, summarize
+from ghost.config import parse_config
 from tests.ghost1.fakes import FakeLlm
 
 

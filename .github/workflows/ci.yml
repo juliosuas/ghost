@@ -36,8 +36,8 @@ jobs:
 
       - name: Lint
         run: |
-          python -m ruff check ghost ghost1 tests conftest.py
-          python -m ruff format --check ghost ghost1 tests conftest.py
+          python -m ruff check ghost tests conftest.py
+          python -m ruff format --check ghost tests conftest.py
 
       - name: Test
         run: python -m pytest -q

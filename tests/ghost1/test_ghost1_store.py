@@ -7,8 +7,8 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from ghost1.runtime import build_runtime
-from ghost1.store import SCHEMA_VERSION, Store
+from ghost.runtime import build_runtime
+from ghost.store import SCHEMA_VERSION, Store
 from tests.ghost1.conftest import SAMPLE_CASE, SAMPLE_CASE_ID
 
 

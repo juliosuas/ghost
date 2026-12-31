@@ -16,7 +16,7 @@
 
 Sherlock finds accounts. Ghost turns them into a case file you can defend.
 
-[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Scope](#-scope) · [Coming next](#coming-next) · [Contributing](#-contributing) · [Security](SECURITY.md)
+[Quick Start](#-60-second-quick-start) · [Features](#-features) · [Installation](#-installation) · [Demo](docs/self-audit-demo.md) · [Migration](docs/migration-1.0.md) · [Modules](docs/modules.md) · [Scope](#-scope) · [Coming next](#coming-next) · [Contributing](#-contributing) · [Security](SECURITY.md)
 
 ---
 
@@ -47,7 +47,13 @@ Compared with general OSINT suites (Maltego, SpiderFoot, Recon-ng), Ghost's curr
 
 ## 📸 Screenshots
 
-A terminal demo GIF belongs at [`docs/screenshots/demo.gif`](docs/screenshots/demo.gif) once captured from the [self-audit walkthrough](docs/self-audit-demo.md). That file is not in the repo yet (placeholder path only — see [`docs/screenshots/README.md`](docs/screenshots/README.md)). Until then, these SVG captures show the CLI:
+Terminal demo captured from a real Ghost 1.0.0 run against the synthetic sample case ([`examples/self-audit-demo.sh`](examples/self-audit-demo.sh) · [asciinema cast](docs/screenshots/demo.cast)):
+
+<div align="center">
+  <img src="docs/screenshots/demo.gif" width="96%" alt="Ghost 1.0.0 self-audit terminal demo">
+</div>
+
+Individual CLI captures:
 
 <div align="center">
   <img src="docs/screenshots/doctor.svg" width="48%" alt="Ghost doctor command">
@@ -98,7 +104,7 @@ python3 -m ghost export a1b2c3d4 --output exported-case.json
 
 The sample target is `demo_user` (id prefix `a1b2c3d4`). Profile URLs are `*.example.com` placeholders. See [`examples/README.md`](examples/README.md). Importing that same id again needs `python3 -m ghost import examples/sample-username-case.json --replace`.
 
-`python3 -m ghost` is the supported entrypoint (`ghost/__main__.py`). After `pip install -e .`, the `ghost` console script from `pyproject.toml` is equivalent.
+`python3 -m ghost` is the supported entrypoint (`ghost/__main__.py`). After `pip install -e .`, the `ghost` console script from `pyproject.toml` is equivalent (`ghost.cli:main`). Confirm the command list with `python3 -m ghost --help`.
 
 The case commands create the SQLite schema on first run. `ghost doctor` checks local readiness; on a fresh install it exits 1 because `GHOST_SECRET_KEY` and `GHOST_API_TOKEN` are unset. Those variables gate the API only. The case commands leave Flask stopped and do not need them. See [Configuration](#-configuration).
 
@@ -146,7 +152,9 @@ A pip or pipx install does **not** keep the SQLite database or investigation rep
 
 On Linux the platformdirs default is `~/.local/share/ghost`. The home directory is created mode `0700` and the database file mode `0600`. Override the home with `GHOST_HOME=/var/lib/ghost` (or any absolute path). A relative `GHOST_HOME` is resolved against the process working directory; `ghost doctor` warns when that happens. `DATABASE_URL` overrides only the database file and takes precedence over `GHOST_HOME`. `ghost doctor` prints the resolved data path and which of `DATABASE_URL`, `GHOST_HOME`, or `platformdirs` won.
 
-Importing `ghost.core.config` calls `prepare_storage()` immediately. That creates the home directory and, when allowed, copies a legacy database before the CLI or API uses those paths.
+The first case command or API start prepares storage. That creates the home directory and, when allowed, copies a legacy database. Importing `ghost` does not create those paths. The old import paths `ghost.core`, `ghost.ui`, `ghost.modules`, `ghost.ai`, and `ghost.backend.db` are gone.
+
+Existing schema-v2 SQLite files and JSON cases load without conversion. See [docs/migration-1.0.md](docs/migration-1.0.md).
 
 If a previous install left `ghost.db` inside the package, Ghost copies it with the SQLite backup API (so uncheckpointed WAL data is included) into the new location once — only when the new file is absent and `DATABASE_URL` is unset. The original file is left in place and is never overwritten. Investigation reports that are still under the package `investigations/` directory are not migrated; `ghost doctor` warns when those files are present.
 
@@ -217,19 +225,32 @@ contract Ghost must satisfy before advertising non-SQLite backends.
 
 ### Python API
 
-```python
-from ghost.core.investigator import GhostInvestigator
+`ghost.core.investigator` is gone. Call the 1.0 modules, or use the CLI / HTTP API:
 
-investigator = GhostInvestigator()
-investigation = investigator.investigate(
-    "demo_user",
-    input_type="username",
-    modules=["username"],
-    scope="authorized self-audit",
-    authorized_use=True,
+```python
+import os
+
+from ghost.domain import InvestigationRequest
+from ghost.investigate import investigate
+from ghost.runtime import build_runtime
+
+runtime = build_runtime(os.environ)
+result = investigate(
+    InvestigationRequest(
+        target="demo_user",
+        input_type="username",
+        modules=["username"],
+        scope="authorized self-audit",
+        authorized_use=True,
+        use_ai=False,
+    ),
+    runtime.collectors,
+    runtime.config,
 )
-report_path = investigator.generate_report(investigation, format="json", output_path="demo-report.json")
+report_path = runtime.reporter.generate(result, "json", "demo-report.json")
 ```
+
+CLI `investigate` writes a report and does not insert a SQLite row. Persist with `ghost import` or the HTTP API.
 
 ### REST API
 
@@ -268,17 +289,23 @@ HTML and Markdown reports escape every imported field. Profile links are rendere
 
 ```
 .
-├── ghost/           # Python package (`ghost` / `python -m ghost`)
-│   ├── core/        # Orchestration, doctor checks, reports
-│   ├── modules/     # OSINT collectors (username, email, phone, …)
-│   ├── ai/          # Optional LLM analysis; heuristic fallback
-│   ├── ui/          # Rich CLI
-│   ├── backend/     # Flask REST API and SQLite case store
-│   └── templates/   # HTML report templates
-├── examples/        # Redacted sample case + expected report snippet
-├── docs/            # Self-audit demo, storage contract, screenshots
-└── tests/           # pytest suite (CI)
+├── ghost/                 # Python package (`ghost` / `python -m ghost`)
+│   ├── cli.py             # CLI (`ghost.cli:main`)
+│   ├── api.py             # Flask app factory
+│   ├── backend/server.py  # python -m ghost.backend.server
+│   ├── store.py           # SQLite case store
+│   ├── ingest.py          # Local Sherlock / Maigret / Holehe parsers
+│   ├── investigate.py     # Investigation pipeline
+│   ├── collectors/        # username, email, phone, domain, image, …
+│   ├── report.py          # HTML / JSON / Markdown / PDF reports
+│   └── doctor.py          # Local readiness checks
+├── templates/             # HTML report template
+├── examples/              # Redacted sample case + expected report snippet
+├── docs/                  # Architecture, modules, migration, demo, screenshots
+└── tests/                 # pytest suite (CI)
 ```
+
+The previous packages `ghost.core`, `ghost.modules`, `ghost.ai`, and `ghost.ui` are gone. Per-module contracts: [docs/modules.md](docs/modules.md). Design: [docs/architecture.md](docs/architecture.md).
 
 ## 🧭 Scope
 

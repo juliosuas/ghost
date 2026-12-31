@@ -11,9 +11,9 @@ Synthetic fixtures used throughout: `demo_user`, `demo_user@example.com`, `*.exa
 | Entrypoint | Behavior |
 |---|---|
 | `python -m ghost` | Same CLI as the `ghost` console script. |
-| `ghost` | Console script defined as `ghost.ui.cli:main` today; 1.0 keeps the script name and help surface. |
+| `ghost` | Console script defined as `ghost.cli:main`. 1.0 keeps the script name and help surface. |
 | `python -m ghost.backend.server` | Starts the Flask API after runtime secret/token checks. |
-| Package version today | `0.1.0` in `pyproject.toml` and `ghost/__init__.py`. 1.0 ships as `1.0.0`. |
+| Package version | `1.0.0` in `pyproject.toml` and `ghost/__init__.py`. |
 | Python | 3.10, 3.11, 3.12 (CI). `requires-python = ">=3.10"`. |
 | Runtime deps | Keep the current `pyproject.toml` runtime set unless a later change justifies a drop: `requests`, `aiohttp`, `asyncio-throttle`, `python-dotenv`, `platformdirs`, `rich`, `click`, `flask`, `flask-cors`, `openai`, `phonenumbers`, `dnspython`, `beautifulsoup4`, `Pillow`, `exifread`, `jinja2`, `geopy`. Optional extra `full` stays optional (`weasyprint`, `sherlock-project`, and the unused extras already listed). |
 
@@ -23,7 +23,7 @@ Unknown commands exit 2 with Click’s `No such command` message. `ghost diff` i
 
 ## 2. Configuration inputs
 
-Process environment is the source of truth. A `.env` file is loaded at config import today via `python-dotenv` `load_dotenv()` with default search (from the config module’s directory upward). From a source checkout, a repo-root `.env` is found. A `.env` that exists only in an unrelated working directory was not applied in a probe. Already-set environment variables are not overridden.
+Process environment is the source of truth. A `.env` file is loaded when the runtime is built, via `python-dotenv`, walking upward from the installed config module’s directory. From a source checkout, a repo-root `.env` is found even when cwd differs. A cwd `.env` may also load for keys that are still unset. Already-set environment variables are not overridden. Importing config does not prepare storage.
 
 Blank or whitespace-only `GHOST_HOME` and `DATABASE_URL` are treated as unset.
 
@@ -106,7 +106,7 @@ Every subcommand except `doctor` creates the SQLite schema on first use. `ghost 
 
 A non-TTY `python -m ghost` with no args prints the menu and then aborts at the first prompt (exit 1). Interactive mode is part of the CLI; parity tests only lock `interactive --help`.
 
-Interactive menu choices: username, email, phone, domain, image, full (`auto`), custom modules, exit. Interactive runs do not pass `--authorized` (so `authorized_use` is false) and do not ask for `--scope` (default CLI scope applies). Custom module selection lists `enabled_modules`, which excludes `social` and `darkweb`.
+Interactive menu choices: username, email, phone, domain, image, full (`auto`), custom modules, exit. After the target (and optional custom modules), interactive mode asks for report format (`html` / `pdf` / `json` / `markdown`, default `html`) and confirms before starting. Interactive runs do not pass `--authorized` (so `authorized_use` is false) and do not ask for `--scope` (default CLI scope applies). Custom module selection lists `enabled_modules`, which excludes `social` and `darkweb`.
 
 ## 4. `investigate`
 

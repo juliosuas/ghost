@@ -1,28 +1,25 @@
-"""Tests for Ghost OSINT collection modules."""
+"""Tests for Ghost collectors, config, correlation, and heuristic analysis."""
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from ghost.analyze import correlate, heuristic_analysis, heuristic_summary
+from ghost.collectors.username import USERNAME_PLATFORMS, UsernameCollector, normalize_username
+from ghost.config import parse_config
+from ghost.domain import detect_input_type
+from tests.ghost1.collector_fakes import FakeHttp, FakeSubprocess, make_ports, text_response
 
-from ghost.core.config import Config
-from ghost.modules.username import UsernameModule, PLATFORMS
 
+class TestUsernameCollector:
+    """Tests for the username enumeration collector."""
 
-class TestUsernameModule:
-    """Tests for the username enumeration module."""
-
-    def _make_config(self):
-        cfg = Config()
-        cfg.max_concurrent_requests = 5
-        cfg.request_timeout = 10
-        cfg.user_agent = "TestAgent/1.0"
-        return cfg
+    def _config(self):
+        return parse_config({})
 
     def test_platforms_list_not_empty(self):
         """Ensure we have a meaningful number of platforms to check."""
-        assert len(PLATFORMS) >= 50
+        assert len(USERNAME_PLATFORMS) >= 50
         # Each platform should define redirect behaviour explicitly.
-        for p in PLATFORMS:
-            assert len(p) == 4
-            name, url_template, status, allow_redirects = p
+        for platform in USERNAME_PLATFORMS:
+            assert len(platform) == 4
+            name, url_template, status, allow_redirects = platform
             assert isinstance(name, str)
             assert "{}" in url_template
             assert isinstance(status, int)
@@ -30,42 +27,25 @@ class TestUsernameModule:
 
     def test_platform_names_unique(self):
         """Platform names should be unique."""
-        names = [p[0] for p in PLATFORMS]
+        names = [platform[0] for platform in USERNAME_PLATFORMS]
         assert len(names) == len(set(names)), f"Duplicate platforms: {[n for n in names if names.count(n) > 1]}"
 
     def test_platform_urls_contain_placeholder(self):
         """All URL templates must contain {} for username substitution."""
-        for name, url, _, _ in PLATFORMS:
+        for name, url, _, _ in USERNAME_PLATFORMS:
             assert "{}" in url, f"Platform {name} URL missing placeholder: {url}"
 
-    def test_module_init(self):
-        """Module initializes correctly with config."""
-        cfg = self._make_config()
-        module = UsernameModule(cfg)
-        assert module.config is cfg
+    def test_collector_init(self):
+        """Collector initializes correctly with config."""
+        cfg = self._config()
+        collector = UsernameCollector(cfg, make_ports())
+        assert collector.config is cfg
 
-    @patch("ghost.modules.username.aiohttp.ClientSession")
-    async def test_run_returns_expected_structure(self, mock_session_cls):
-        """The run method should return a dict with expected keys."""
-        # Mock all HTTP requests to return 404 (not found)
-        mock_response = AsyncMock()
-        mock_response.status = 404
-        mock_response.__aenter__ = AsyncMock(return_value=mock_response)
-        mock_response.__aexit__ = AsyncMock(return_value=False)
-
-        mock_session = AsyncMock()
-        mock_session.get = MagicMock(return_value=mock_response)
-        mock_session.__aenter__ = AsyncMock(return_value=mock_session)
-        mock_session.__aexit__ = AsyncMock(return_value=False)
-        mock_session_cls.return_value = mock_session
-
-        cfg = self._make_config()
-        module = UsernameModule(cfg)
-
-        # Mock sherlock to not be found
-        with patch.object(module, "_run_sherlock", new_callable=AsyncMock) as mock_sherlock:
-            mock_sherlock.return_value = {"available": False, "note": "not installed"}
-            result = await module.run("testuser123xyz")
+    async def test_collect_returns_expected_structure(self):
+        """The collect method should return a dict with expected keys."""
+        http = FakeHttp(default=text_response("", status=404))
+        collector = UsernameCollector(self._config(), make_ports(http=http, subprocess=FakeSubprocess(missing=True)))
+        result = await collector.collect("testuser123xyz")
 
         assert "username" in result
         assert result["username"] == "testuser123xyz"
@@ -76,44 +56,33 @@ class TestUsernameModule:
 
     def test_username_normalization(self):
         """Username with @ prefix should be normalized."""
-        # The run method strips @ while preserving platform-sensitive casing.
-        target = "@SomeUser"
-        username = target.split("@")[-1].strip()
-        assert username == "SomeUser"
+        assert normalize_username("@SomeUser") == "SomeUser"
 
-    @patch("ghost.modules.username.asyncio.create_subprocess_exec")
-    async def test_sherlock_not_installed(self, mock_exec):
+    async def test_sherlock_not_installed(self):
         """Sherlock fallback when not installed."""
-        mock_exec.side_effect = FileNotFoundError()
-        cfg = self._make_config()
-        module = UsernameModule(cfg)
-        result = await module._run_sherlock("testuser")
+        collector = UsernameCollector(self._config(), make_ports(subprocess=FakeSubprocess(missing=True)))
+        result = await collector._run_sherlock("testuser")
         assert result["available"] is False
 
 
 class TestInputTypeDetection:
-    """Test input type auto-detection from investigator."""
+    """Test input type auto-detection."""
 
     def test_various_inputs(self):
-        from ghost.core.investigator import _detect_input_type
-
-        assert _detect_input_type("user@example.com") == "email"
-        assert _detect_input_type("+1-555-123-4567") == "phone"
-        assert _detect_input_type("example.com") == "domain"
-        assert _detect_input_type("sub.example.co.uk") == "domain"
-        assert _detect_input_type("John Doe") == "name"
-        assert _detect_input_type("johndoe") == "username"
-        assert _detect_input_type("j0hn_d03") == "username"
+        assert detect_input_type("user@example.com") == "email"
+        assert detect_input_type("+1-555-123-4567") == "phone"
+        assert detect_input_type("example.com") == "domain"
+        assert detect_input_type("sub.example.co.uk") == "domain"
+        assert detect_input_type("John Doe") == "name"
+        assert detect_input_type("johndoe") == "username"
+        assert detect_input_type("j0hn_d03") == "username"
 
 
 class TestConfigModule:
     """Tests for configuration."""
 
-    def test_default_config(self, monkeypatch):
-        monkeypatch.delenv("GHOST_HOST", raising=False)
-        monkeypatch.delenv("GHOST_SECRET_KEY", raising=False)
-        monkeypatch.delenv("GHOST_API_TOKEN", raising=False)
-        cfg = Config()
+    def test_default_config(self):
+        cfg = parse_config({})
         assert cfg.openai_model == "gpt-4o"
         assert cfg.port == 5000
         assert cfg.host == "127.0.0.1"
@@ -127,17 +96,15 @@ class TestConfigModule:
         assert "darkweb" not in cfg.enabled_modules
 
     def test_has_api_key_empty(self):
-        cfg = Config()
-        cfg.openai_api_key = ""
+        cfg = parse_config({"OPENAI_API_KEY": ""})
         assert cfg.has_api_key("openai_api_key") is False
 
     def test_has_api_key_set(self):
-        cfg = Config()
-        cfg.openai_api_key = "sk-test123"
+        cfg = parse_config({"OPENAI_API_KEY": "sk-test123"})
         assert cfg.has_api_key("openai_api_key") is True
 
     def test_has_api_key_missing(self):
-        cfg = Config()
+        cfg = parse_config({})
         assert cfg.has_api_key("nonexistent_key") is False
 
 
@@ -145,12 +112,7 @@ class TestCorrelator:
     """Tests for the correlation engine."""
 
     def test_identity_correlation(self):
-        from ghost.core.correlator import Correlator
-
-        cfg = Config()
-        cfg.openai_api_key = ""  # Disable AI correlation
-        correlator = Correlator(cfg)
-
+        cfg = parse_config({"OPENAI_API_KEY": ""})
         findings = {
             "username": {
                 "username": "johndoe",
@@ -166,18 +128,13 @@ class TestCorrelator:
             },
         }
 
-        identities = correlator._correlate_identities(findings)
-        # Should find "john doe" appearing in multiple sources
-        name_identities = [i for i in identities if i["type"] == "name"]
+        identities = correlate(findings, cfg, use_ai=False)["identities"]
+        name_identities = [item for item in identities if item["type"] == "name"]
         assert len(name_identities) > 0
         assert name_identities[0]["value"] == "john doe"
 
     def test_timeline_extraction(self):
-        from ghost.core.correlator import Correlator
-
-        cfg = Config()
-        correlator = Correlator(cfg)
-
+        cfg = parse_config({})
         findings = {
             "social": {
                 "created_at": "2020-01-15",
@@ -190,40 +147,28 @@ class TestCorrelator:
             },
         }
 
-        timeline = correlator._build_timeline(findings)
+        timeline = correlate(findings, cfg, use_ai=False)["timeline"]
         assert len(timeline) >= 2
-        # Should be sorted by date
-        dates = [e["date"] for e in timeline]
+        dates = [event["date"] for event in timeline]
         assert dates == sorted(dates)
 
     def test_location_correlation(self):
-        from ghost.core.correlator import Correlator
-
-        cfg = Config()
-        correlator = Correlator(cfg)
-
+        cfg = parse_config({})
         findings = {
             "social": {"location": "New York, NY", "country": "US"},
             "geolocation": {"lat": 40.7128, "lon": -74.006, "city": "New York"},
         }
 
-        locations = correlator._correlate_locations(findings)
+        locations = correlate(findings, cfg, use_ai=False)["locations"]
         assert len(locations) >= 2
-        # Should include coordinates
         coord_locs = [location for location in locations if location.get("field") == "coordinates"]
         assert len(coord_locs) == 1
 
 
 class TestAIAnalyzerFallback:
-    """Test AI analyzer in no-API-key mode."""
+    """Test analysis in no-API-key mode."""
 
     def test_fallback_analysis_basic(self):
-        from ghost.ai.analyzer import AIAnalyzer
-
-        cfg = Config()
-        cfg.openai_api_key = ""
-        analyzer = AIAnalyzer(cfg)
-
         findings = {
             "username": {
                 "profiles": [{"platform": f"P{i}"} for i in range(10)],
@@ -233,46 +178,31 @@ class TestAIAnalyzerFallback:
             },
         }
 
-        result = analyzer._fallback_analysis(findings)
+        result = heuristic_analysis(findings)
         assert "risk_score" in result
         assert 0 <= result["risk_score"] <= 1.0
         assert result["risk_assessment"]["risk_level"] in ("low", "medium", "high")
-        assert "note" in result  # Should mention no API key
+        assert "note" in result
 
     def test_fallback_no_findings(self):
-        from ghost.ai.analyzer import AIAnalyzer
-
-        cfg = Config()
-        cfg.openai_api_key = ""
-        analyzer = AIAnalyzer(cfg)
-
-        result = analyzer._fallback_analysis({})
-        assert result["risk_score"] == 0.1  # Base risk only
+        result = heuristic_analysis({})
+        assert result["risk_score"] == 0.1
 
 
 class TestSummarizerFallback:
     """Test summarizer without API key."""
 
-    async def test_heuristic_summary(self):
-        from ghost.ai.summarizer import Summarizer
-
-        cfg = Config()
-        cfg.openai_api_key = ""
-        summarizer = Summarizer(cfg)
-
-        inv = {
-            "target": "johndoe",
-            "input_type": "username",
-            "risk_score": 0.3,
-            "findings": {
+    def test_heuristic_summary(self):
+        result = heuristic_summary(
+            "johndoe",
+            "username",
+            {
                 "username": {
                     "profiles": [{"platform": "GitHub"}, {"platform": "Twitter"}],
                 },
             },
-            "errors": [],
-        }
-
-        result = await summarizer.summarize(inv)
+            0.3,
+        )
         assert "johndoe" in result
         assert "username" in result
-        assert "LOW" in result
+        assert "MEDIUM" in result

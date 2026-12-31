@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from ghost1.config import parse_config
-from ghost1.domain import InvestigationRequest
-from ghost1.investigate import investigate, parse_module_list, select_modules
+from ghost.config import parse_config
+from ghost.domain import InvestigationRequest
+from ghost.investigate import investigate, parse_module_list, select_modules
 from tests.ghost1.fakes import FakeCollector, FakeLlm, registry_for
 
 

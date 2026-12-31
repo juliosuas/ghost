@@ -9,37 +9,37 @@ from pathlib import Path
 
 import pytest
 
-from ghost1.config import ConfigError, parse_config
-from ghost1.domain import detect_input_type, is_safe_case_id
-from ghost1.paths import (
+from ghost.config import ConfigError, parse_config
+from ghost.domain import detect_input_type, is_safe_case_id
+from ghost.paths import (
     migrate_legacy_database,
     mode_bits,
     prepare_storage,
     resolve_layout,
 )
-from ghost1.runtime import build_runtime
+from ghost.runtime import build_runtime
 
 
 UNSAFE_IDS = ["../../escaped", "..", ".", "", "a/b", "a\\b", "/abs", "a\x00b"]
 
 
-def test_importing_ghost1_modules_does_not_prepare_storage(tmp_path, monkeypatch):
+def test_importing_ghost_modules_does_not_prepare_storage(tmp_path, monkeypatch):
     home = tmp_path / "should-not-exist"
     monkeypatch.setenv("GHOST_HOME", str(home))
-    import ghost1
-    import ghost1.cli
-    import ghost1.config
-    import ghost1.paths
-    import ghost1.runtime
-    import ghost1.store
+    import ghost
+    import ghost.cli
+    import ghost.config
+    import ghost.paths
+    import ghost.runtime
+    import ghost.store
 
-    assert ghost1.__version__ == "1.0.0.dev0"
+    assert ghost.__version__ == "1.0.0"
     assert not home.exists()
-    assert ghost1.cli is not None
-    assert ghost1.config is not None
-    assert ghost1.paths is not None
-    assert ghost1.runtime is not None
-    assert ghost1.store is not None
+    assert ghost.cli is not None
+    assert ghost.config is not None
+    assert ghost.paths is not None
+    assert ghost.runtime is not None
+    assert ghost.store is not None
 
 
 def test_safe_and_unsafe_case_ids():
@@ -75,7 +75,7 @@ def test_parse_config_rejects_non_integer_port():
 
 
 def test_path_precedence(tmp_path, monkeypatch):
-    monkeypatch.setattr("ghost1.paths.user_data_dir", lambda app: str(tmp_path / "xdg"))
+    monkeypatch.setattr("ghost.paths.user_data_dir", lambda app: str(tmp_path / "xdg"))
     platform = resolve_layout({})
     assert platform.source == "platformdirs"
     assert platform.database_path == tmp_path / "xdg" / "data" / "ghost.db"
@@ -168,9 +168,32 @@ def test_build_runtime_loads_cwd_dotenv_without_override(tmp_path, monkeypatch):
     cwd = tmp_path / "cwd"
     cwd.mkdir()
     (cwd / ".env").write_text("GHOST_HOME=from-dotenv\nOPENAI_MODEL=from-file\n", encoding="utf-8")
+    isolated_package = tmp_path / "isolated-package"
+    isolated_package.mkdir()
+    monkeypatch.setattr("ghost.runtime._config_module_dir", lambda: isolated_package)
     home = tmp_path / "explicit-home"
     runtime = build_runtime({"GHOST_HOME": str(home)}, cwd=cwd)
     assert runtime.layout.home == home
     runtime_from_file = build_runtime({}, cwd=cwd)
     assert runtime_from_file.config.openai_model == "from-file"
     assert runtime_from_file.layout.home == (cwd / "from-dotenv").resolve()
+
+
+def test_dotenv_search_finds_repo_root_when_cwd_is_elsewhere(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    package = repo / "ghost"
+    package.mkdir(parents=True)
+    (package / "config.py").write_text("# installed config module\n", encoding="utf-8")
+    (repo / ".env").write_text("OPENAI_MODEL=from-repo-root\nGHOST_HOME=from-repo-root\n", encoding="utf-8")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    home = tmp_path / "explicit-home"
+    monkeypatch.setattr("ghost.runtime._config_module_dir", lambda: package)
+
+    runtime = build_runtime({"GHOST_HOME": str(home)}, cwd=elsewhere)
+    assert runtime.config.openai_model == "from-repo-root"
+    assert runtime.layout.home == home
+
+    from_file = build_runtime({}, cwd=elsewhere)
+    assert from_file.config.openai_model == "from-repo-root"
+    assert from_file.layout.home == (elsewhere / "from-repo-root").resolve()

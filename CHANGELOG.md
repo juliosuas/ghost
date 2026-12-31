@@ -2,9 +2,41 @@
 
 Ghost follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-The package version in `pyproject.toml` is **0.1.0**. There is no GitHub release tag yet. **The next tag should be `v0.1.0`.** When that release is cut, move the items below under `## [0.1.0] - YYYY-MM-DD` and leave `## [Unreleased]` empty (or with post-tag work only).
+The package version in `pyproject.toml` and `ghost/__init__.py` is **1.0.0**. There is no GitHub release tag yet.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-30
+
+Ghost 1.0.0 is a rewrite of the implementation. The public CLI, HTTP API, SQLite schema, JSON case files, ingest formats, report provenance, and doctor gates stay the same contract documented in `docs/behavioral-spec.md`.
+
+### Changed
+
+- The public package is the rewrite, installed as `ghost`. `python -m ghost`, the `ghost` console script, and `python -m ghost.backend.server` keep working.
+- The console script is `ghost.cli:main`.
+- Storage preparation runs when a command or the API needs paths. Importing config no longer prepares the home directory.
+- Existing schema-v2 SQLite databases load as-is, including a `ghost.db` copied with WAL/SHM sidecars into another `GHOST_HOME`. A v1 database still gains `scope` and `authorized_use` on open.
+- Portable JSON cases, including `examples/sample-username-case.json`, still import. Investigate JSON reports remain importable; stored cases still omit `provenance`, `correlations`, and `ai_analysis`.
+
+### Removed
+
+- The previous implementation packages `ghost.core`, `ghost.ui`, `ghost.modules`, `ghost.ai`, and `ghost.backend.db`. Those import paths are gone.
+
+### Fixed
+
+- Case import that has the five required keys but omits `completed_at` exits non-zero with `Invalid Ghost case file; missing: completed_at` and imports nothing. `completed_at: null` still imports.
+- An unsupported `DATABASE_URL` prints `Unsupported DATABASE_URL scheme '<scheme>'` and exits non-zero, without a traceback as the only user-facing result.
+- `POST /api/investigate` rejects a `modules` value that is not a list of strings with HTTP 400 and `modules must be a list of collector names`.
+
+### Compatibility
+
+- Same commands: `investigate`, `interactive`, `doctor`, `list`, `show`, `export`, `import`, `ingest`, `delete`.
+- Same data: SQLite schema version 2 and the shipped sample case.
+- Migration notes: [docs/migration-1.0.md](docs/migration-1.0.md).
+
+## Before 1.0.0
+
+The notes below describe work that landed on the 0.1 line before the 1.0 rewrite.
 
 ### Security
 
@@ -53,5 +85,4 @@ The package version in `pyproject.toml` is **0.1.0**. There is no GitHub release
 
 ### Notes for the next tag
 
-- Tag **`v0.1.0`** from `main` after this docs work lands, matching `ghost/__init__.py` and `pyproject.toml`.
-- Do not treat this changelog entry as a behavior-breaking CLI release; it is discoverability and contributor onboarding.
+- Tag **`v1.0.0`** from the 1.0 line, matching `ghost/__init__.py` and `pyproject.toml`.
