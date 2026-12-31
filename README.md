@@ -47,7 +47,13 @@ Compared with general OSINT suites (Maltego, SpiderFoot, Recon-ng), Ghost's curr
 
 ## 📸 Screenshots
 
-A terminal demo GIF belongs at [`docs/screenshots/demo.gif`](docs/screenshots/demo.gif) once captured from the [self-audit walkthrough](docs/self-audit-demo.md). That file is not in the repo yet (placeholder path only — see [`docs/screenshots/README.md`](docs/screenshots/README.md)). Until then, these SVG captures show the CLI:
+Terminal demo captured from a real Ghost 1.0.0 run against the synthetic sample case ([`examples/self-audit-demo.sh`](examples/self-audit-demo.sh) · [asciinema cast](docs/screenshots/demo.cast)):
+
+<div align="center">
+  <img src="docs/screenshots/demo.gif" width="96%" alt="Ghost 1.0.0 self-audit terminal demo">
+</div>
+
+Individual CLI captures:
 
 <div align="center">
   <img src="docs/screenshots/doctor.svg" width="48%" alt="Ghost doctor command">
